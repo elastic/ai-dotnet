@@ -2,9 +2,12 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq.Expressions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
+using Elastic.Transport.Extensions;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
@@ -14,6 +17,13 @@ namespace Elastic.Elasticsearch.VectorData;
 internal sealed class ElasticsearchFilterTranslator :
     FilterTranslatorBase
 {
+    private readonly IElasticsearchClientSettings _elasticsearchClientSettings;
+
+    public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings)
+    {
+        _elasticsearchClientSettings = elasticsearchClientSettings;
+    }
+
     public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
     {
         if (lambdaExpression is null)
@@ -68,11 +78,11 @@ internal sealed class ElasticsearchFilterTranslator :
                 : throw new NotSupportedException("Invalid equality/comparison.");
     }
 
-    private static Query GenerateEqual(string propertyStorageName, object? value, bool negated = false)
+    private Query GenerateEqual(string propertyStorageName, object? value, bool negated = false)
     {
         Query coreQuery = value is null
             ? new BoolQuery { MustNot = [ new ExistsQuery(propertyStorageName) ] }
-            : new TermQuery(propertyStorageName, FieldValue.FromValue(value));
+            : new TermQuery(propertyStorageName, ToFieldValue(value));
 
         return negated
             ? new BoolQuery { MustNot = [coreQuery] }
@@ -143,7 +153,7 @@ internal sealed class ElasticsearchFilterTranslator :
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
-                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([FieldValue.FromValue(constant.Value)]));
+                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([ToFieldValue(constant.Value)]));
             }
 
             // Contains over inline enumerable.
@@ -184,10 +194,49 @@ internal sealed class ElasticsearchFilterTranslator :
 
             foreach (var element in elements)
             {
-                values.Add(FieldValue.FromValue(element));
+                values.Add(ToFieldValue(element));
             }
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
         }
+    }
+
+    /// <summary>
+    /// Gets the value to compare a field with. A date, a time, a <see cref="decimal" /> or a <see cref="Guid" /> is compared
+    /// with the text the source serializer stores it as.
+    /// </summary>
+    private FieldValue ToFieldValue(object? value)
+    {
+        var serializeAsText = value is DateTime or DateTimeOffset or decimal or Guid;
+#if NET
+        serializeAsText |= value is DateOnly or TimeOnly;
+#endif
+
+        if (!serializeAsText)
+        {
+            return FieldValue.FromValue(value);
+        }
+
+        return SerializeSource(value) switch
+        {
+            JsonValue text when text.GetValueKind() is JsonValueKind.String => FieldValue.String(text.GetValue<string>()),
+            JsonValue number when number.GetValueKind() is JsonValueKind.Number => FieldValue.String(number.ToJsonString()),
+            _ => throw new NotSupportedException($"Unsupported value type '{value!.GetType().Name}'.")
+        };
+    }
+
+    private JsonNode? SerializeSource(object? value)
+    {
+        if (_elasticsearchClientSettings.SourceSerializer.TryGetJsonSerializerOptions(out var options))
+        {
+            return JsonSerializer.SerializeToNode(value, options);
+        }
+
+        using var stream = _elasticsearchClientSettings.MemoryStreamFactory.Create();
+
+        _elasticsearchClientSettings.SourceSerializer.Serialize(value, stream);
+        stream.Position = 0;
+
+        return _elasticsearchClientSettings.SourceSerializer.Deserialize<JsonNode>(stream);
     }
 }

@@ -255,7 +255,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         options ??= new();
 
-        var translatedFilter = new ElasticsearchFilterTranslator().Translate(filter, _model);
+        var translatedFilter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(filter, _model);
         var orderByValues = options.OrderBy?.Invoke(new()).Values;
 
         List<SortOptions>? sort = null;
@@ -412,7 +412,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
+        var filter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(options.Filter, _model);
 
         // Build search query.
 
@@ -473,7 +473,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
+        var filter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(options.Filter, _model);
 
         // Build search query.
 
