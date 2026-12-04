@@ -455,6 +455,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         var similarity = _semanticKernelConnectorCompatibility
             ? default
             : await GetIndexSimilarityAsync(vectorProperty).ConfigureAwait(false);
+        if (!_semanticKernelConnectorCompatibility)
+        {
+            ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(Name, vectorProperty, similarity);
+        }
         var mappedResults = hits
             .Select(x => (Hit: x, Score: _semanticKernelConnectorCompatibility
                 ? x.Score

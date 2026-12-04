@@ -134,6 +134,45 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal([1d, 0d, -1d], results.Select(r => Math.Round(r.Score!.Value, 2)));
     }
 
+    // An index whose similarity belongs to another family than the distance function of the property, as an index created by
+    // hand or before the model changed can have: the scores cannot be the values of the function.
+    [Theory]
+    [InlineData("l2_norm", DistanceFunction.CosineSimilarity)]
+    [InlineData("cosine", DistanceFunction.EuclideanDistance)]
+    public async Task SearchAsync_throws_for_an_index_similarity_the_distance_function_cannot_score(string similarity, string distanceFunction)
+    {
+        var name = fixture.TestStore.AdjustCollectionName($"mismatch_{similarity}_{distanceFunction}");
+        var client = ElasticsearchTestStore.Instance.Client;
+        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT,
+            $"/{name}",
+            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}""".Replace("SIMILARITY", similarity, StringComparison.Ordinal)),
+            Cancellation);
+
+        VectorStoreCollectionDefinition definition = new()
+        {
+            Properties =
+            [
+                new VectorStoreKeyProperty("Key", typeof(string)),
+                new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 4) { DistanceFunction = distanceFunction, IndexKind = IndexKind.Flat }
+            ]
+        };
+        using var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, definition);
+        await collection.UpsertAsync(
+        [
+            new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = new ReadOnlyMemory<float>([1, 0, 0, 0]) },
+            new Dictionary<string, object?> { ["Key"] = "opposite", ["Vector"] = new ReadOnlyMemory<float>([-1, 0, 0, 0]) },
+        ], Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains(similarity, exception.Message, StringComparison.Ordinal);
+        Assert.Contains(distanceFunction, exception.Message, StringComparison.Ordinal);
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name)
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName(name));

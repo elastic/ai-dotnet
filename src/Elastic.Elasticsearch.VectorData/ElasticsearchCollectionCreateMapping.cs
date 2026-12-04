@@ -201,4 +201,36 @@ internal static class ElasticsearchCollectionCreateMapping
             _ => value
         };
     }
+
+    /// <summary>
+    /// Throws when the similarity of the index belongs to another family than the distance function of the vector property:
+    /// a Euclidean distance on an angular similarity, or an angular one on <c>l2_norm</c>. The score of a hit cannot then be the
+    /// value of the distance function, and the order of the hits is not the one the function gives.
+    /// </summary>
+    /// <param name="indexName">The name of the index.</param>
+    /// <param name="vectorProperty">The vector property the search runs on.</param>
+    /// <param name="similarity">The similarity of the field in the index.</param>
+    /// <exception cref="InvalidOperationException">Thrown if the distance function cannot score the similarity.</exception>
+    public static void EnsureDistanceFunctionScoresSimilarity(string indexName, VectorPropertyModel vectorProperty, DenseVectorSimilarity similarity)
+    {
+        var euclidean = vectorProperty.DistanceFunction is DistanceFunction.EuclideanDistance or DistanceFunction.EuclideanSquaredDistance;
+        if (euclidean == (similarity == DenseVectorSimilarity.L2Norm))
+        {
+            return;
+        }
+
+        var name = similarity switch
+        {
+            DenseVectorSimilarity.Cosine => "cosine",
+            DenseVectorSimilarity.DotProduct => "dot_product",
+            DenseVectorSimilarity.L2Norm => "l2_norm",
+            DenseVectorSimilarity.MaxInnerProduct => "max_inner_product",
+            _ => similarity.ToString()
+        };
+
+        throw new InvalidOperationException(
+            $"The index '{indexName}' has the similarity '{name}' for '{vectorProperty.StorageName}', which the distance function " +
+            $"'{vectorProperty.DistanceFunction ?? DistanceFunction.CosineSimilarity}' of '{vectorProperty.ModelName}' cannot score. Set a distance function " +
+            "of the same family as the similarity, or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
+    }
 }
