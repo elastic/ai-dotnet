@@ -49,6 +49,46 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         Assert.Equal([1d, 0d], results.Select(r => Math.Round(r.Score!.Value, 2)));
     }
 
+    // DotProductSimilarity: an index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 has dot_product, one of this connector
+    // max_inner_product, and a key with read only cannot tell which. The search says so, and the option of 0.3.1 still works.
+    [Fact]
+    public async Task SearchAsync_with_a_read_only_key_and_DotProductSimilarity_throws_InvalidOperationException()
+    {
+        const string name = "read_only_key_dot_product";
+
+        // An index as 0.3.1 created it.
+        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
+        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+
+        var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
+        using var readOnlyStore = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
+        var readOnly = readOnlyStore.GetCollection<string, DotProductRecord>(name);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => readOnly.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("SemanticKernelConnectorCompatibility", exception.Message, StringComparison.Ordinal);
+
+        using var compatibleStore = new ElasticsearchVectorStore(
+            elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true, new() { SemanticKernelConnectorCompatibility = true });
+        var result = await compatibleStore.GetCollection<string, DotProductRecord>(name)
+            .SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
+    public sealed class DotProductRecord
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
     public sealed class Record
     {
         [VectorStoreKey]

@@ -579,6 +579,18 @@ public class ElasticsearchCollection<TKey, TRecord> :
             similarities = NoSimilarities;
         }
 
+        // DotProductSimilarity is the one function whose similarity changed between versions: without the mapping the score
+        // cannot be told right from wrong.
+        if (ReferenceEquals(similarities, UnreadableSimilarities) && vectorProperty.DistanceFunction == DistanceFunction.DotProductSimilarity)
+        {
+            throw new InvalidOperationException(
+                $"The client cannot read the mapping of the index '{Name}', which needs the privilege view_index_metadata, so the " +
+                $"similarity of '{vectorProperty.StorageName}' is unknown. For DotProductSimilarity the similarity decides the score: an " +
+                "index created by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 has dot_product, and an index created by this " +
+                "version has max_inner_product, which would score right but cannot be checked. Grant view_index_metadata on the index, " +
+                "or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score, as 0.3.1 returned it.");
+        }
+
         // Elasticsearch takes cosine where the mapping sets no similarity.
         return similarities.TryGetValue(vectorProperty.StorageName, out var similarity)
             ? similarity ?? DenseVectorSimilarity.Cosine
@@ -589,6 +601,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
     private const int MaxCandidates = 10_000;
 
     private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> NoSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
+
+    // The mapping could not be read for lack of privilege.
+    private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> UnreadableSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
 
     private async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> ReadIndexSimilaritiesAsync()
     {
@@ -603,7 +618,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping: the collection
             // scores by the distance function of the property, as for an index the connector created.
-            return NoSimilarities;
+            return UnreadableSimilarities;
         }
     }
 
