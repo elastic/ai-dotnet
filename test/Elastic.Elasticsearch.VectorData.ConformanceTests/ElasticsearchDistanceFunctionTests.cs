@@ -19,6 +19,11 @@ public class ElasticsearchDistanceFunctionTests(ElasticsearchDistanceFunctionTes
     // Elasticsearch takes dot_product only for unit-length vectors, and the test vectors are not.
     public override Task DotProductSimilarity() => Assert.ThrowsAsync<VectorStoreException>(base.DotProductSimilarity);
 
+    // Elasticsearch has no similarity for these functions on float vectors.
+    public override Task ManhattanDistance() => Assert.ThrowsAsync<NotSupportedException>(base.ManhattanDistance);
+
+    public override Task HammingDistance() => Assert.ThrowsAsync<NotSupportedException>(base.HammingDistance);
+
     public new class Fixture : DistanceFunctionTests<string>.Fixture
     {
         public override TestStore TestStore => ElasticsearchTestStore.Instance;

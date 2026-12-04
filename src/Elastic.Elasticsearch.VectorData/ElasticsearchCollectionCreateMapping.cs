@@ -84,7 +84,7 @@ internal static class ElasticsearchCollectionCreateMapping
     /// </summary>
     /// <param name="vectorProperty">The vector property definition.</param>
     /// <returns>The chosen Elasticsearch index kind.</returns>
-    /// <exception cref="InvalidOperationException">Thrown if an index kind is chosen that isn't supported by Elasticsearch.</exception>
+    /// <exception cref="NotSupportedException">Thrown if an index kind is chosen that isn't supported by Elasticsearch.</exception>
     private static DenseVectorIndexOptionsType GetIndexKind(VectorPropertyModel vectorProperty)
     {
         const string int8HnswIndexKind = "int8_hnsw";
@@ -109,7 +109,7 @@ internal static class ElasticsearchCollectionCreateMapping
             int8FlatIndexKind => DenseVectorIndexOptionsType.Int8Flat,
             int4FlatIndexKind => DenseVectorIndexOptionsType.Int4Flat,
             bbqFlatIndexKind => DenseVectorIndexOptionsType.BbqFlat,
-            _ => throw new InvalidOperationException($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+            _ => throw new NotSupportedException($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
         };
     }
 
@@ -119,7 +119,7 @@ internal static class ElasticsearchCollectionCreateMapping
     /// </summary>
     /// <param name="vectorProperty">The vector property definition.</param>
     /// <returns>The chosen Elasticsearch distance function.</returns>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="NotSupportedException">
     /// Thrown if a distance function is chosen that isn't supported by Elasticsearch.
     /// </exception>
     private static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty)
@@ -137,7 +137,7 @@ internal static class ElasticsearchCollectionCreateMapping
             DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.DotProduct,
             DistanceFunction.EuclideanDistance => DenseVectorSimilarity.L2Norm,
             maxInnerProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
-            _ => throw new InvalidOperationException($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+            _ => throw new NotSupportedException($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
         };
     }
 }
