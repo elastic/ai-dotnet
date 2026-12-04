@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Elastic.Elasticsearch.VectorData.ConformanceTests</RootNamespace>
+    <!-- Test conventions: names with underscores, public test classes with nested fixtures as the conformance tests define them,
+         no ConfigureAwait, and vector stores the tests dispose of. -->
+    <NoWarn>$(NoWarn);CA1707;CA1515;CA1034;CA2007;CA2000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.VectorData.ConformanceTests" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" VersionOverride="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" VersionOverride="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.13" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.Elasticsearch" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Elastic.Elasticsearch.VectorData\Elastic.Elasticsearch.VectorData.csproj" />
+  </ItemGroup>
+
+</Project>
