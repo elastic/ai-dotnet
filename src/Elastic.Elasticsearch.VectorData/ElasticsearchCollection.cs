@@ -565,10 +565,17 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             similarities = await read.ConfigureAwait(false);
         }
-        catch (VectorStoreException)
+        catch (Exception e)
         {
-            // Score by the distance function of the property for this search, and read it again next time.
-            _indexSimilarities = null;
+            // Read it again next time, unless another search or EnsureCollectionExistsAsync already replaced the read.
+            _ = Interlocked.CompareExchange(ref _indexSimilarities, null, read);
+
+            if (e is not VectorStoreException)
+            {
+                throw;
+            }
+
+            // Score by the distance function of the property for this search.
             similarities = NoSimilarities;
         }
 
