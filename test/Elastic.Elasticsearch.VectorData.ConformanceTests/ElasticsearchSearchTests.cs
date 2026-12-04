@@ -89,6 +89,23 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
             () => hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 10_001, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
     }
 
+    // top below 1 and a negative Skip throw before the request, as GetAsync with a filter and HybridSearchAsync do for top.
+    [Fact]
+    public async Task Searches_throw_for_top_below_1_and_negative_Skip()
+    {
+        var collection = await CreateCollectionAsync(nameof(Searches_throw_for_top_below_1_and_negative_Skip));
+        var hybrid = (IKeywordHybridSearchable<Record>)collection;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 0, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.GetAsync(r => true, top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
     // The exception names the parameter that goes over the limit, and gives both values.
     [Fact]
     public async Task SearchAsync_names_the_parameter_above_10000()

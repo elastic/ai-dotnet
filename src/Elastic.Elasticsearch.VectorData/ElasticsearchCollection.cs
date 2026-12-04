@@ -272,6 +272,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         Verify.NotLessThan(top, 1);
 
         options ??= new();
+        Verify.NotLessThan(options.Skip, 0);
 
         var translatedFilter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(filter, _model);
         var orderByValues = options.OrderBy?.Invoke(new()).Values;
@@ -416,8 +417,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Verify.NotNull(searchValue);
+        Verify.NotLessThan(top, 1);
 
         options ??= DefaultVectorSearchOptions;
+        Verify.NotLessThan(options.Skip, 0);
 
         if (options.IncludeVectors && _model.EmbeddingGenerationRequired)
         {
@@ -495,6 +498,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Resolve options.
 
         options ??= DefaultKeywordVectorizedHybridSearchOptions;
+        Verify.NotLessThan(options.Skip, 0);
         ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         var vectorProperty = _model.GetVectorPropertyOrSingle<TRecord>(new() { VectorProperty = options.VectorProperty });
