@@ -17,5 +17,12 @@ public class ElasticsearchNoDataModelTests(ElasticsearchNoDataModelTests.Fixture
     public new class Fixture : NoDataModelTests<string>.Fixture
     {
         public override TestStore TestStore => ElasticsearchTestStore.Instance;
+
+        // The reseed finds the records to delete with a search: refresh first, or it misses the records the test wrote.
+        public override async Task ReseedAsync()
+        {
+            await ElasticsearchTestStore.Instance.RefreshAsync(Collection.Name);
+            await base.ReseedAsync();
+        }
     }
 }
