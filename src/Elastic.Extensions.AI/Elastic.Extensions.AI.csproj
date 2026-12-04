@@ -16,7 +16,8 @@
     <RepositoryType>Git</RepositoryType>
 
     <IsPublishable>false</IsPublishable>
-    <IsPackable>true</IsPackable>
+    <!-- nuget.org serves the package ID Elastic.Extensions.AI from elastic/elastic-ingest-dotnet. -->
+    <IsPackable>false</IsPackable>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
 
     <IncludeSymbols>true</IncludeSymbols>
