@@ -5,7 +5,6 @@ using System.Linq.Expressions;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
-using Elastic.Elasticsearch.VectorData.Internal.Helpers;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
@@ -15,8 +14,13 @@ namespace Elastic.Elasticsearch.VectorData;
 internal sealed class ElasticsearchFilterTranslator :
     FilterTranslatorBase
 {
-    public Query? Translate(LambdaExpression lambdaExpression, CollectionModel model)
+    public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
     {
+        if (lambdaExpression is null)
+        {
+            return null;
+        }
+
         var preprocessedExpression = PreprocessFilter(lambdaExpression, model, new FilterPreprocessingOptions());
 
         return Translate(preprocessedExpression);
@@ -62,7 +66,7 @@ internal sealed class ElasticsearchFilterTranslator :
     {
         Query coreQuery = value is null
             ? new BoolQuery { MustNot = [ new ExistsQuery(propertyStorageName) ] }
-            : new TermQuery(propertyStorageName, FieldValueFactory.FromValue(value));
+            : new TermQuery(propertyStorageName, FieldValue.FromValue(value));
 
         return negated
             ? new BoolQuery { MustNot = [coreQuery] }
@@ -133,7 +137,7 @@ internal sealed class ElasticsearchFilterTranslator :
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
-                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([FieldValueFactory.FromValue(constant.Value)]));
+                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([FieldValue.FromValue(constant.Value)]));
             }
 
             // Contains over inline enumerable.
@@ -174,7 +178,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
             foreach (var element in elements)
             {
-                values.Add(FieldValueFactory.FromValue(element));
+                values.Add(FieldValue.FromValue(element));
             }
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));

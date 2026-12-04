@@ -400,10 +400,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         Verify.NotNull(searchValue);
 
         options ??= DefaultVectorSearchOptions;
-        if (options.ScoreThreshold is not null)
-        {
-            throw new NotSupportedException("Score thresholds are not supported by the Elasticsearch VectorStore.");
-        }
+        ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         if (options.IncludeVectors && _model.EmbeddingGenerationRequired)
         {
@@ -415,9 +412,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var filter = options.Filter is { } filterExpression
-            ? new ElasticsearchFilterTranslator().Translate(filterExpression, _model)
-            : null;
+        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
 
         // Build search query.
 
@@ -470,10 +465,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Resolve options.
 
         options ??= DefaultKeywordVectorizedHybridSearchOptions;
-        if (options.ScoreThreshold is not null)
-        {
-            throw new NotSupportedException("Score thresholds are not supported by the Elasticsearch VectorStore.");
-        }
+        ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         var vectorProperty = _model.GetVectorPropertyOrSingle<TRecord>(new() { VectorProperty = options.VectorProperty });
         var searchVector = await GetSearchVectorAsync(searchValue, vectorProperty, cancellationToken).ConfigureAwait(false);
@@ -481,9 +473,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var filter = options.Filter is { } filterExpression
-            ? new ElasticsearchFilterTranslator().Translate(filterExpression, _model)
-            : null;
+        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
 
         // Build search query.
 
@@ -525,6 +515,14 @@ public class ElasticsearchCollection<TKey, TRecord> :
         foreach (var result in mappedResults)
         {
             yield return result;
+        }
+    }
+
+    private static void ThrowIfScoreThresholdSet(double? scoreThreshold)
+    {
+        if (scoreThreshold is not null)
+        {
+            throw new NotSupportedException("Score thresholds are not supported by the Elasticsearch VectorStore.");
         }
     }
 

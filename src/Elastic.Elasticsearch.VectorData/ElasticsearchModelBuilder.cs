@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using Elastic.Clients.Elasticsearch;
 
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.VectorData;
 using Microsoft.Extensions.VectorData.ProviderServices;
 
 namespace Elastic.Elasticsearch.VectorData;
@@ -34,24 +33,11 @@ internal sealed class ElasticsearchModelBuilder :
     }
 
     private readonly IElasticsearchClientSettings _clientSettings;
-    private bool _dynamicMapping;
 
     public ElasticsearchModelBuilder(IElasticsearchClientSettings clientSettings) :
         base(GetModelBuildOptions())
     {
         _clientSettings = clientSettings;
-    }
-
-    public override CollectionModel Build(Type recordType, Type keyType, VectorStoreCollectionDefinition? definition, IEmbeddingGenerator? defaultEmbeddingGenerator)
-    {
-        _dynamicMapping = false;
-        return base.Build(recordType, keyType, definition, defaultEmbeddingGenerator);
-    }
-
-    public override CollectionModel BuildDynamic(VectorStoreCollectionDefinition definition, IEmbeddingGenerator? defaultEmbeddingGenerator)
-    {
-        _dynamicMapping = true;
-        return base.BuildDynamic(definition, defaultEmbeddingGenerator);
     }
 
     protected override void ValidateKeyProperty(KeyPropertyModel keyProperty)
@@ -95,20 +81,14 @@ internal sealed class ElasticsearchModelBuilder :
 
     protected override void Customize()
     {
-        if (_dynamicMapping)
-        {
-            CustomizeDynamic();
-            return;
-        }
-
-        CustomizeStatic();
-    }
-
-    private void CustomizeDynamic()
-    {
-        // Prioritize the user provided `StoragePropertyName` or fall-back to using the `DefaultFieldNameInferrer`
-        // function of the Elasticsearch client which by default redirects to the
-        // `JsonSerializerOptions.PropertyNamingPolicy.Convert() method.
+        // The storage names must match the field names that the Elasticsearch client writes. A typed record goes
+        // through the source serializer of the client, so its names come from `Inferrer.PropertyName`, which
+        // prioritizes `JsonPropertyName` attributes and falls back to the `DefaultFieldNameInferrer` function. For
+        // the same reason, the base builder ignores a storage name that the user sets on a typed record. A property
+        // of a dynamic model has no CLR property. A storage name from its definition wins, unless it is the same
+        // string instance as the model name, which the check below cannot tell from an unset one. A property with
+        // no storage name goes to `DefaultFieldNameInferrer` directly, which by default redirects to the
+        // `JsonSerializerOptions.PropertyNamingPolicy.ConvertName()` method.
 
         foreach (var property in Properties)
         {
@@ -118,30 +98,9 @@ internal sealed class ElasticsearchModelBuilder :
                 continue;
             }
 
-            property.StorageName = _clientSettings.DefaultFieldNameInferrer(property.ModelName);
-        }
-    }
-
-    private void CustomizeStatic()
-    {
-        // Use the built-in property name inference of the Elasticsearch client. The default implementation
-        // prioritizes `JsonPropertyName` attributes and falls-back to the `DefaultFieldNameInferrer` function,
-        // which by default redirects to the `JsonSerializerOptions.PropertyNamingPolicy.Convert() method.
-
-        foreach (var property in Properties)
-        {
-            if (!ReferenceEquals(property.StorageName, property.ModelName))
-            {
-                // `StorageName` resolves to `ModelName` if not overwritten.
-                continue;
-            }
-
-            if (property.PropertyInfo is null)
-            {
-                continue;
-            }
-
-            property.StorageName = _clientSettings.Inferrer.PropertyName(property.PropertyInfo);
+            property.StorageName = property.PropertyInfo is { } propertyInfo
+                ? _clientSettings.Inferrer.PropertyName(propertyInfo)
+                : _clientSettings.DefaultFieldNameInferrer(property.ModelName);
         }
     }
 }

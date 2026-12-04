@@ -242,9 +242,8 @@ internal class MockableElasticsearchClient :
     /// <param name="id"></param>
     /// <param name="document"></param>
     /// <param name="cancellationToken"></param>
-    /// <returns></returns>
     /// <exception cref="TransportException"></exception>
-    public virtual async Task<string> IndexDocumentAsync<TDocument>(
+    public virtual async Task IndexDocumentAsync<TDocument>(
         IndexName indexName,
         Id id,
         TDocument document,
@@ -263,8 +262,6 @@ internal class MockableElasticsearchClient :
             .ConfigureAwait(false);
 
         ThrowOnError(response);
-
-        return response.Id;
     }
 
     /// <summary>
