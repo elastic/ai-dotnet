@@ -22,7 +22,7 @@ internal static class FieldValueFactory
             uint v => v,
             ulong v => unchecked((long)v),
             string v => v,
-            _ => throw new NotSupportedException($"Unsupported value type '{value!.GetType().Name}'.")
+            _ => throw new NotSupportedException($"Unsupported value type '{value.GetType().Name}'.")
         };
     }
 }
