@@ -198,13 +198,15 @@ public class ElasticsearchCollection<TKey, TRecord> :
     /// <inheritdoc />
     public override async Task EnsureCollectionDeletedAsync(CancellationToken cancellationToken = default)
     {
+        // Also when the index is already gone: another process can create it again with another similarity.
+        _indexSimilarities = null;
+
         try
         {
             await RunOperationAsync(
                 "indices.delete",
                 () => _elasticsearchClient.DeleteIndexAsync(Name, cancellationToken))
                 .ConfigureAwait(false);
-            _indexSimilarities = null;
         }
         catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 404 })
         {

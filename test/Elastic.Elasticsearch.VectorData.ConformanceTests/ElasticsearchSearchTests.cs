@@ -203,6 +203,35 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
+    // EnsureCollectionDeletedAsync forgets the similarity also when the index is already gone, as after another process deleted it.
+    [Fact]
+    public async Task EnsureCollectionDeletedAsync_forgets_the_similarity_of_a_missing_index()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(EnsureCollectionDeletedAsync_forgets_the_similarity_of_a_missing_index));
+        var client = ElasticsearchTestStore.Instance.Client;
+        using var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+        Assert.Equal(1d, Math.Round((await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation)).Score!.Value, 2));
+
+        // Deleted by another process, so the collection gets a 404; then created again with dot_product, the similarity of 0.3.1.
+        await client.Indices.DeleteAsync(name, Cancellation);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT,
+            $"/{name}",
+            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""),
+            Cancellation);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name)
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName(name));
