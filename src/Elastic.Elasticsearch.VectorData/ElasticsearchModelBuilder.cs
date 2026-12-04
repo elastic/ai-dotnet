@@ -28,7 +28,6 @@ internal sealed class ElasticsearchModelBuilder :
         return new CollectionModelBuildingOptions
         {
             RequiresAtLeastOneVector = false,
-            SupportsMultipleKeys = false,
             SupportsMultipleVectors = true,
             UsesExternalSerializer = true
         };
@@ -43,10 +42,10 @@ internal sealed class ElasticsearchModelBuilder :
         _clientSettings = clientSettings;
     }
 
-    public override CollectionModel Build(Type type, VectorStoreCollectionDefinition? definition, IEmbeddingGenerator? defaultEmbeddingGenerator)
+    public override CollectionModel Build(Type recordType, Type keyType, VectorStoreCollectionDefinition? definition, IEmbeddingGenerator? defaultEmbeddingGenerator)
     {
         _dynamicMapping = false;
-        return base.Build(type, definition, defaultEmbeddingGenerator);
+        return base.Build(recordType, keyType, definition, defaultEmbeddingGenerator);
     }
 
     public override CollectionModel BuildDynamic(VectorStoreCollectionDefinition definition, IEmbeddingGenerator? defaultEmbeddingGenerator)
@@ -55,13 +54,17 @@ internal sealed class ElasticsearchModelBuilder :
         return base.BuildDynamic(definition, defaultEmbeddingGenerator);
     }
 
-    protected override bool IsKeyPropertyTypeValid(Type type, [NotNullWhen(false)] out string? supportedTypes)
+    protected override void ValidateKeyProperty(KeyPropertyModel keyProperty)
     {
-        supportedTypes = "string, long, Guid";
+        base.ValidateKeyProperty(keyProperty);
 
-        return (type == typeof(string)) ||
-               (type == typeof(long)) ||
-               (type == typeof(Guid));
+        var type = keyProperty.Type;
+
+        if ((type != typeof(string)) && (type != typeof(long)) && (type != typeof(Guid)))
+        {
+            throw new NotSupportedException(
+                $"Property '{keyProperty.ModelName}' has unsupported type '{type.Name}'. Key properties must be one of the supported types: string, long, Guid.");
+        }
     }
 
     protected override bool IsDataPropertyTypeValid(Type type, [NotNullWhen(false)] out string? supportedTypes)
