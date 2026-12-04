@@ -94,7 +94,7 @@ internal static class ElasticsearchCollectionCreateMapping
         const string int4FlatIndexKind = "int4_flat";
         const string bbqFlatIndexKind  = "bbq_flat";
 
-        if (vectorProperty.DistanceFunction is null)
+        if (vectorProperty.IndexKind is null)
         {
             return DenseVectorIndexOptionsType.Int8Hnsw;
         }
