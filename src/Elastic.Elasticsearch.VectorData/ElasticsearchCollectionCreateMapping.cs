@@ -20,9 +20,11 @@ internal static class ElasticsearchCollectionCreateMapping
     /// TBC
     /// </summary>
     /// <param name="model"></param>
+    /// <param name="semanticKernelConnectorCompatibility">Whether to create the index as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.</param>
     /// <returns></returns>
     public static Properties BuildPropertyMappings(
-        CollectionModel model)
+        CollectionModel model,
+        bool semanticKernelConnectorCompatibility = false)
     {
         var propertyMappings = new Properties();
 
@@ -34,8 +36,8 @@ internal static class ElasticsearchCollectionCreateMapping
                 {
                     Dims = property.Dimensions,
                     Index = true,
-                    Similarity = GetSimilarityFunction(property),
-                    IndexOptions = new DenseVectorIndexOptions(GetIndexKind(property))
+                    Similarity = GetSimilarityFunction(property, semanticKernelConnectorCompatibility),
+                    IndexOptions = new DenseVectorIndexOptions(GetIndexKind(property, semanticKernelConnectorCompatibility))
                 });
         }
 
@@ -83,9 +85,13 @@ internal static class ElasticsearchCollectionCreateMapping
     /// If none is configured, the default is <c>int8_hnsw</c>.
     /// </summary>
     /// <param name="vectorProperty">The vector property definition.</param>
+    /// <param name="semanticKernelConnectorCompatibility">
+    /// Whether to choose as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: <c>int8_hnsw</c> without a distance
+    /// function, and <see cref="InvalidOperationException"/> for an index kind Elasticsearch does not support.
+    /// </param>
     /// <returns>The chosen Elasticsearch index kind.</returns>
     /// <exception cref="NotSupportedException">Thrown if an index kind is chosen that isn't supported by Elasticsearch.</exception>
-    private static DenseVectorIndexOptionsType GetIndexKind(VectorPropertyModel vectorProperty)
+    private static DenseVectorIndexOptionsType GetIndexKind(VectorPropertyModel vectorProperty, bool semanticKernelConnectorCompatibility)
     {
         const string int8HnswIndexKind = "int8_hnsw";
         const string int4HnswIndexKind = "int4_hnsw";
@@ -94,7 +100,7 @@ internal static class ElasticsearchCollectionCreateMapping
         const string int4FlatIndexKind = "int4_flat";
         const string bbqFlatIndexKind  = "bbq_flat";
 
-        if (vectorProperty.IndexKind is null)
+        if (vectorProperty.IndexKind is null || (semanticKernelConnectorCompatibility && vectorProperty.DistanceFunction is null))
         {
             return DenseVectorIndexOptionsType.Int8Hnsw;
         }
@@ -109,7 +115,7 @@ internal static class ElasticsearchCollectionCreateMapping
             int8FlatIndexKind => DenseVectorIndexOptionsType.Int8Flat,
             int4FlatIndexKind => DenseVectorIndexOptionsType.Int4Flat,
             bbqFlatIndexKind => DenseVectorIndexOptionsType.BbqFlat,
-            _ => throw new NotSupportedException($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+            _ => throw NotSupported($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.", semanticKernelConnectorCompatibility)
         };
     }
 
@@ -118,11 +124,16 @@ internal static class ElasticsearchCollectionCreateMapping
     /// If none is configured, the default is <c>cosine</c>.
     /// </summary>
     /// <param name="vectorProperty">The vector property definition.</param>
+    /// <param name="semanticKernelConnectorCompatibility">
+    /// Whether to choose as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: <c>dot_product</c> for
+    /// <c>DotProductSimilarity</c>, and <see cref="InvalidOperationException"/> for a distance function Elasticsearch does not
+    /// support.
+    /// </param>
     /// <returns>The chosen Elasticsearch distance function.</returns>
     /// <exception cref="NotSupportedException">
     /// Thrown if a distance function is chosen that isn't supported by Elasticsearch.
     /// </exception>
-    public static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty)
+    public static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty, bool semanticKernelConnectorCompatibility = false)
     {
         const string maxInnerProductSimilarity = "max_inner_product";
 
@@ -136,14 +147,18 @@ internal static class ElasticsearchCollectionCreateMapping
             DistanceFunction.CosineSimilarity => DenseVectorSimilarity.Cosine,
             DistanceFunction.CosineDistance => DenseVectorSimilarity.Cosine,
             // dot_product takes unit-length vectors only; max_inner_product takes any vector.
-            DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
+            DistanceFunction.DotProductSimilarity => semanticKernelConnectorCompatibility ? DenseVectorSimilarity.DotProduct : DenseVectorSimilarity.MaxInnerProduct,
             DistanceFunction.NegativeDotProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
             DistanceFunction.EuclideanDistance => DenseVectorSimilarity.L2Norm,
             DistanceFunction.EuclideanSquaredDistance => DenseVectorSimilarity.L2Norm,
             maxInnerProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
-            _ => throw new NotSupportedException($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+            _ => throw NotSupported($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.", semanticKernelConnectorCompatibility)
         };
     }
+
+    // InvalidOperationException, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 threw, or NotSupportedException.
+    private static Exception NotSupported(string message, bool semanticKernelConnectorCompatibility)
+        => semanticKernelConnectorCompatibility ? new InvalidOperationException(message) : new NotSupportedException(message);
 
     /// <summary>
     /// Gets the score of a vector search hit as the value of the distance function of the vector property, from the

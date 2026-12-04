@@ -45,6 +45,9 @@ public class ElasticsearchVectorStore :
 
     private readonly IEmbeddingGenerator? _embeddingGenerator;
 
+    /// <summary>Whether the collections of this vector store behave as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.</summary>
+    private readonly bool _semanticKernelConnectorCompatibility;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="ElasticsearchVectorStore" /> class.
     /// </summary>
@@ -71,6 +74,7 @@ public class ElasticsearchVectorStore :
 
         options ??= new ElasticsearchVectorStoreOptions();
         _embeddingGenerator = options.EmbeddingGenerator;
+        _semanticKernelConnectorCompatibility = options.SemanticKernelConnectorCompatibility;
 
         _metadata = new()
         {
@@ -99,7 +103,8 @@ public class ElasticsearchVectorStore :
             : new ElasticsearchCollection<TKey, TRecord>(_elasticsearchClient.Share, name, new()
             {
                 Definition = definition,
-                EmbeddingGenerator = _embeddingGenerator
+                EmbeddingGenerator = _embeddingGenerator,
+                SemanticKernelConnectorCompatibility = _semanticKernelConnectorCompatibility
             });
     }
 
@@ -114,7 +119,8 @@ public class ElasticsearchVectorStore :
         return new ElasticsearchDynamicCollection(_elasticsearchClient.Share, name, new()
         {
             Definition = definition,
-            EmbeddingGenerator = _embeddingGenerator
+            EmbeddingGenerator = _embeddingGenerator,
+            SemanticKernelConnectorCompatibility = _semanticKernelConnectorCompatibility
         });
     }
 

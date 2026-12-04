@@ -33,13 +33,20 @@ internal sealed class ElasticsearchDynamicMapper :
     private readonly IElasticsearchClientSettings _elasticsearchClientSettings;
 
     /// <summary>
+    /// Whether to return the key as the string id of the document, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.
+    /// </summary>
+    private readonly bool _keyAsString;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ElasticsearchDynamicMapper" /> class.
     /// </summary>
     /// <param name="model">A model representing a record in a vector store collection.</param>
     /// <param name="elasticsearchClientSettings">The Elasticsearch client settings to use.</param>
+    /// <param name="keyAsString">Whether to return the key as the string id of the document.</param>
     public ElasticsearchDynamicMapper(
         CollectionModel model,
-        IElasticsearchClientSettings elasticsearchClientSettings)
+        IElasticsearchClientSettings elasticsearchClientSettings,
+        bool keyAsString = false)
     {
         Verify.NotNull(model);
         Verify.NotNull(elasticsearchClientSettings);
@@ -47,6 +54,7 @@ internal sealed class ElasticsearchDynamicMapper :
         // Assign.
         _model = model;
         _elasticsearchClientSettings = elasticsearchClientSettings;
+        _keyAsString = keyAsString;
     }
 
     /// <inheritdoc />
@@ -111,7 +119,7 @@ internal sealed class ElasticsearchDynamicMapper :
         var dataModel = new Dictionary<string, object?>();
 
         var keyProperty = _model.KeyProperty;
-        keyProperty.SetValueAsObject(dataModel, storageModel.id is null ? null : ElasticsearchKeyMapping.ElasticsearchIdToKey(storageModel.id, keyProperty.Type));
+        keyProperty.SetValueAsObject(dataModel, storageModel.id is null || _keyAsString ? storageModel.id : ElasticsearchKeyMapping.ElasticsearchIdToKey(storageModel.id, keyProperty.Type));
 
         foreach (var property in _model.Properties)
         {
