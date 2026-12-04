@@ -3,9 +3,9 @@
   <PropertyGroup>
     <TargetFrameworks>netstandard2.0;net8</TargetFrameworks>
 
-    <PackageId>Elastic.SemanticKernel.Connectors.Elasticsearch</PackageId>
-    <Title>Elasticsearch connector for Microsoft Semantic Kernel</Title>
-    <Description>Elasticsearch connector for Microsoft Semantic Kernel.</Description>
+    <PackageId>Elastic.Elasticsearch.VectorData</PackageId>
+    <Title>Elasticsearch provider for Microsoft.Extensions.VectorData</Title>
+    <Description>Elasticsearch provider for Microsoft.Extensions.VectorData.</Description>
     <AssemblyTitle>$(Title)</AssemblyTitle>
     <PackageIcon>logo.png</PackageIcon>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
@@ -31,13 +31,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="..\Assets\logo.png" Pack="true" PackagePath="" Visible="false" />
-    <Content Include="..\LICENSE" Pack="true" PackagePath="" Visible="false" />
-    <Content Include="..\README.md" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\Assets\logo.png" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\README.md" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\src\Elastic.Shared\Internal\Verify.cs" Link="Internal\Diagnostics\Verify.cs" />
+    <Compile Include="..\Elastic.Shared\Internal\Verify.cs" Link="Internal\Diagnostics\Verify.cs" />
   </ItemGroup>
 
   <ItemGroup>

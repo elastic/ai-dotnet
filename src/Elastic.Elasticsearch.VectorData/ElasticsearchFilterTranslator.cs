@@ -1,34 +1,27 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Linq.Expressions;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
-using Elastic.SemanticKernel.Connectors.Elasticsearch.Internal.Helpers;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
-internal sealed class ElasticsearchFilterTranslator
+internal sealed class ElasticsearchFilterTranslator :
+    FilterTranslatorBase
 {
-    private CollectionModel _model = null!;
-    private ParameterExpression _recordParameter = null!;
-
-    public Query? Translate(LambdaExpression lambdaExpression, CollectionModel model)
+    public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
     {
-        _model = model;
+        if (lambdaExpression is null)
+        {
+            return null;
+        }
 
-        Debug.Assert(lambdaExpression.Parameters.Count == 1);
-        _recordParameter = lambdaExpression.Parameters[0];
-
-        var preprocessor = new FilterTranslationPreprocessor { SupportsParameterization = false };
-        var preprocessedExpression = preprocessor.Visit(lambdaExpression.Body);
+        var preprocessedExpression = PreprocessFilter(lambdaExpression, model, new FilterPreprocessingOptions());
 
         return Translate(preprocessedExpression);
     }
@@ -73,7 +66,7 @@ internal sealed class ElasticsearchFilterTranslator
     {
         Query coreQuery = value is null
             ? new BoolQuery { MustNot = [ new ExistsQuery(propertyStorageName) ] }
-            : new TermQuery(propertyStorageName, FieldValueFactory.FromValue(value));
+            : new TermQuery(propertyStorageName, FieldValue.FromValue(value));
 
         return negated
             ? new BoolQuery { MustNot = [coreQuery] }
@@ -127,30 +120,9 @@ internal sealed class ElasticsearchFilterTranslator
 
     private Query TranslateMethodCall(MethodCallExpression methodCall)
     {
-        return methodCall switch
-        {
-            // Enumerable.Contains()
-            {
-                Method.Name: nameof(Enumerable.Contains), Arguments: [var source, var item]
-            } contains
-                when (contains.Method.DeclaringType == typeof(Enumerable))
-                => TranslateContains(source, item),
-
-            // List.Contains()
-            {
-                Method:
-                {
-                    Name: nameof(Enumerable.Contains),
-                    DeclaringType: { IsGenericType: true } declaringType
-                },
-                Object: { } source,
-                Arguments: [var item]
-            }
-                when (declaringType.GetGenericTypeDefinition() == typeof(List<>))
-                => TranslateContains(source, item),
-
-            _ => throw new NotSupportedException($"Unsupported method call: {methodCall.Method.DeclaringType?.Name}.{methodCall.Method.Name}.")
-        };
+        return TryMatchContains(methodCall, out var source, out var item)
+            ? TranslateContains(source, item)
+            : throw new NotSupportedException($"Unsupported method call: {methodCall.Method.DeclaringType?.Name}.{methodCall.Method.Name}.");
     }
 
     private Query TranslateContains(Expression source, Expression item)
@@ -165,7 +137,7 @@ internal sealed class ElasticsearchFilterTranslator
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
-                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([FieldValueFactory.FromValue(constant.Value)]));
+                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([FieldValue.FromValue(constant.Value)]));
             }
 
             // Contains over inline enumerable.
@@ -206,62 +178,10 @@ internal sealed class ElasticsearchFilterTranslator
 
             foreach (var element in elements)
             {
-                values.Add(FieldValueFactory.FromValue(element));
+                values.Add(FieldValue.FromValue(element));
             }
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
         }
-    }
-
-    private bool TryBindProperty(Expression expression, [NotNullWhen(true)] out PropertyModel? property)
-    {
-        var unwrappedExpression = expression;
-        while (unwrappedExpression is UnaryExpression { NodeType: ExpressionType.Convert } convert)
-        {
-            unwrappedExpression = convert.Operand;
-        }
-
-        var modelName = unwrappedExpression switch
-        {
-            // Regular member access for strongly-typed POCO binding (e.g. r => r.SomeInt == 8)
-            MemberExpression memberExpression when memberExpression.Expression == this._recordParameter
-                => memberExpression.Member.Name,
-
-            // Dictionary lookup for weakly-typed dynamic binding (e.g. r => r["SomeInt"] == 8)
-            MethodCallExpression
-            {
-                Method: { Name: "get_Item", DeclaringType: var declaringType },
-                Arguments: [ConstantExpression { Value: string keyName }]
-            } methodCall when methodCall.Object == this._recordParameter && declaringType == typeof(Dictionary<string, object?>)
-                => keyName,
-
-            _ => null
-        };
-
-        if (modelName is null)
-        {
-            property = null;
-            return false;
-        }
-
-        if (!this._model.PropertyMap.TryGetValue(modelName, out property))
-        {
-            throw new InvalidOperationException($"Property name '{modelName}' provided as part of the filter clause is not a valid property name.");
-        }
-
-        // Now that we have the property, go over all wrapping Convert nodes again to ensure that they're compatible with the property type
-        unwrappedExpression = expression;
-        while (unwrappedExpression is UnaryExpression { NodeType: ExpressionType.Convert } convert)
-        {
-            var convertType = Nullable.GetUnderlyingType(convert.Type) ?? convert.Type;
-            if (convertType != property.Type && convertType != typeof(object))
-            {
-                throw new InvalidCastException($"Property '{property.ModelName}' is being cast to type '{convert.Type.Name}', but its configured type is '{property.Type.Name}'.");
-            }
-
-            unwrappedExpression = convert.Operand;
-        }
-
-        return true;
     }
 }

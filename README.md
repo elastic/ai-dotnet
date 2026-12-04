@@ -4,37 +4,64 @@
 
 Repository for Elastic's AI integrations for .NET:
 
-- [`Elastic.SemanticKernel.Connectors.Elasticsearch`](./Elastic.SemanticKernel.Connectors.Elasticsearch) — The official Elasticsearch [Vector Store Connector](https://learn.microsoft.com/en-us/semantic-kernel/concepts/vector-store-connectors/?pivots=programming-language-csharp) for [Microsoft Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/).
-- [`Elastic.Extensions.AI`](./src/Elastic.Extensions.AI) — Elasticsearch embedding generator implementing [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/ai-extensions).
+- [`Elastic.Elasticsearch.VectorData`](./src/Elastic.Elasticsearch.VectorData): the official Elasticsearch provider
+  for [Microsoft.Extensions.VectorData](https://learn.microsoft.com/dotnet/ai/vector-stores/overview).
+- [`Elastic.Extensions.AI`](./src/Elastic.Extensions.AI): Elasticsearch embedding generator implementing
+  [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/ai-extensions).
 
-## Elastic.SemanticKernel.Connectors.Elasticsearch
+## Elastic.Elasticsearch.VectorData
 
 ### Introduction
 
-[Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/) is an SDK that integrates Large Language Models (LLMs) like OpenAI, Azure OpenAI, and Hugging Face with conventional programming languages like C#, Python, and Java. Semantic Kernel achieves this by allowing you to define plugins that can be chained together in just a few lines of code.
+[Microsoft.Extensions.VectorData](https://learn.microsoft.com/dotnet/ai/vector-stores/overview) is the .NET abstraction
+for vector stores. It covers creating, listing and deleting collections of records, and uploading, retrieving,
+searching and deleting records. An application writes against the abstraction and picks a provider for its database,
+so it can start with a free or locally hosted vector store and switch to a service when it needs to scale up.
 
-Semantic Kernel and .NET provides an abstraction for interacting with Vector Stores and a list of out-of-the-box connectors that implement these abstractions. Features include creating, listing and deleting collections of records, and uploading, retrieving and deleting records. The abstraction makes it easy to experiment with a free or locally hosted Vector Store and then switch to a service when needing to scale up.
+This repository contains the official Elasticsearch provider. The provider needs
+`Microsoft.Extensions.VectorData.Abstractions` and the Elasticsearch client. It does not need Semantic Kernel.
 
-This repository contains the official Elasticsearch Vector Store Connector implementation for Semantic Kernel.
+### Migration from `Elastic.SemanticKernel.Connectors.Elasticsearch`
+
+`Elastic.Elasticsearch.VectorData` replaces the package `Elastic.SemanticKernel.Connectors.Elasticsearch`. To migrate
+an application:
+
+1. Replace the package reference `Elastic.SemanticKernel.Connectors.Elasticsearch` with
+   `Elastic.Elasticsearch.VectorData`.
+2. Replace the namespace `Elastic.SemanticKernel.Connectors.Elasticsearch` with `Elastic.Elasticsearch.VectorData`.
+
+The package requires `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 or later. That version has no
+`VectorSearchFilter`, so a search takes its filter as a LINQ expression in `VectorSearchOptions<TRecord>.Filter`.
+
+Version 10 of `Microsoft.Extensions.VectorData.Abstractions` also changes these points:
+
+- An application that also uses Semantic Kernel needs Semantic Kernel 1.72.0 or later. Each earlier version that
+  depends on `Microsoft.Extensions.VectorData.Abstractions` builds against version 9.
+- The key type of a collection must be `object` or the type of the key property of the record. A collection with
+  another key type, such as `string` for a `Guid` key property, throws `InvalidOperationException` when the
+  application creates it.
 
 ## Overview
 
-The Elasticsearch Vector Store connector can be used to access and manage data in Elasticsearch. The connector has the following characteristics.
+The Elasticsearch provider can be used to access and manage data in Elasticsearch. The provider has the following
+characteristics.
 
 | Feature Area                          | Support                                                                                                                                                                                                          |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Collection maps to                    | Elasticsearch index                                                                                                                                                                                              |
 | Supported key property types          | <ul><li>`string`</li><li>`long`</li><li>`Guid`</li></ul>                                                                                                                                                         |
-| Supported data property types         | All types that are supported by `System.Text.Json` (etiher built-in or by using a custom converter)                                                                                                              |
-| Supported vector property types       | <ul><li>`ReadOnlyMemory<float>`</li><li>`IEnumerable<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`ICollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`IList<float>`</li><li>`float[]`</li></ul> |
+| Supported auto-generated key types    | `Guid`                                                                                                                                                                                                           |
+| Supported data property types         | All types that are supported by `System.Text.Json` (either built-in or by using a custom converter)                                                                                                              |
+| Supported vector property types       | <ul><li>`Embedding<float>`</li><li>`float[]`</li><li>`ICollection<float>`</li><li>`IEnumerable<float>`</li><li>`IList<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`ReadOnlyMemory<float>`</li></ul> |
 | Supported index types                 | <ul><li>HNSW (32, 8, or 4 bit or BBQ)</li><li>FLAT (32, 8, or 4 bit or BBQ)</li></ul>                                                                                                                            |
 | Supported distance functions          | <ul><li>CosineSimilarity</li><li>DotProductSimilarity</li><li>EuclideanDistance</li><li>MaxInnerProduct</li></ul>                                                                                                |
-| Supported filter clauses              | <ul><li>`AnyTagEqualTo`</li><li>`EqualTo`</li></ul>                                                                                                                                                              |
+| Supported filters                     | LINQ expressions with: <ul><li>Comparison</li><li>`Contains` on a collection</li><li>Equality and inequality</li><li>Logical AND, NOT and OR</li></ul> |
 | Supports multiple vectors in a record | Yes                                                                                                                                                                                                              |
 | IsIndexed supported?                  | Yes                                                                                                                                                                                                              |
 | IsFullTextIndexed supported?          | Yes                                                                                                                                                                                                              |
-| StoragePropertyName supported?        | No, use `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                                                                                |
+| StorageName supported?                | Only in the definition of a dynamic collection. A typed record uses `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                    |
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
+| ScoreThreshold supported?             | No                                                                                                                                                                                                               |
 
 ## Getting Started
 
@@ -51,28 +78,18 @@ To [run Elasticsearch locally](https://www.elastic.co/guide/en/elasticsearch/ref
 curl -fsSL https://elastic.co/start-local | sh
 ```
 
-### Using the Elasticsearch Vector Store Connector
+### Using the Elasticsearch provider
 
-Add the Elasticsearch Vector Store connector NuGet package to your project.
+Add the NuGet package of the Elasticsearch provider to your project.
 
 ```dotnetcli
-dotnet add package Elastic.SemanticKernel.Connectors.Elasticsearch --prerelease
+dotnet add package Elastic.Elasticsearch.VectorData --prerelease
 ```
 
-You can add the vector store to the dependency injection container available on the `KernelBuilder` or to the `IServiceCollection` dependency injection container using extension methods provided by Semantic Kernel.
+You can add the vector store to the `IServiceCollection` dependency injection container with the extension methods of
+this package.
 
 ```csharp
-using Microsoft.SemanticKernel;
-using Elastic.Clients.Elasticsearch;
-
-// Using Kernel Builder.
-var kernelBuilder = Kernel
-    .CreateBuilder()
-    .AddElasticsearchVectorStore(new ElasticsearchClientSettings(new Uri("http://localhost:9200")));
-```
-
-```csharp
-using Microsoft.SemanticKernel;
 using Elastic.Clients.Elasticsearch;
 
 // Using IServiceCollection with ASP.NET Core.
@@ -84,19 +101,6 @@ Extension methods that take no parameters are also provided. These require an in
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.SemanticKernel;
-using Elastic.Clients.Elasticsearch;
-
-// Using Kernel Builder.
-var kernelBuilder = Kernel.CreateBuilder();
-kernelBuilder.Services.AddSingleton<ElasticsearchClient>(sp =>
-    new ElasticsearchClient(new ElasticsearchClientSettings(new Uri("http://localhost:9200"))));
-kernelBuilder.AddElasticsearchVectorStore();
-```
-
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.SemanticKernel;
 using Elastic.Clients.Elasticsearch;
 
 // Using IServiceCollection with ASP.NET Core.
@@ -109,27 +113,29 @@ builder.Services.AddElasticsearchVectorStore();
 You can construct an Elasticsearch Vector Store instance directly.
 
 ```csharp
-using Elastic.SemanticKernel.Connectors.Elasticsearch;
+using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 
 var vectorStore = new ElasticsearchVectorStore(
-    new ElasticsearchClient(new ElasticsearchClientSettings(new Uri("http://localhost:9200"))));
+    new ElasticsearchClient(new ElasticsearchClientSettings(new Uri("http://localhost:9200"))),
+    ownsClient: true);
 ```
 
 It is possible to construct a direct reference to a named collection.
 
 ```csharp
-using Elastic.SemanticKernel.Connectors.Elasticsearch;
+using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 
-var collection = new ElasticsearchVectorStoreRecordCollection<Hotel>(
+var collection = new ElasticsearchCollection<string, Hotel>(
     new ElasticsearchClient(new ElasticsearchClientSettings(new Uri("http://localhost:9200"))),
-    "skhotels");
+    "hotels",
+    ownsClient: true);
 ```
 
 ## Data mapping
 
-The Elasticsearch connector will use `System.Text.Json.JsonSerializer` to do mapping.
+The Elasticsearch provider uses `System.Text.Json.JsonSerializer` to do mapping.
 Since Elasticsearch stores documents with a separate key/id and value, the mapper will serialize all properties except for the key to a JSON object
 and use that as the value.
 
@@ -138,7 +144,8 @@ data model property name is required. It is also possible to use a custom `JsonS
 a custom source serializer must be configured.
 
 ```csharp
-using Elastic.SemanticKernel.Connectors.Elasticsearch;
+using System.Text.Json;
+using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.Serialization;
 using Elastic.Transport;
@@ -151,24 +158,27 @@ var settings = new ElasticsearchClientSettings(
             options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseUpper));
 var client = new ElasticsearchClient(settings);
 
-var collection = new ElasticsearchVectorStoreRecordCollection<Hotel>(
+var collection = new ElasticsearchCollection<string, Hotel>(
     client,
-    "skhotelsjson");
+    "hotelsjson",
+    ownsClient: true);
 ```
 
 As an alternative, the `DefaultFieldNameInferrer` lambda function can be configured to achieve the same result or to even further customize property naming based on dynamic conditions.
 
 ```csharp
-using Elastic.SemanticKernel.Connectors.Elasticsearch;
+using System.Text.Json;
+using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 
 var settings = new ElasticsearchClientSettings(new Uri("http://localhost:9200"));
 settings.DefaultFieldNameInferrer(name => JsonNamingPolicy.SnakeCaseUpper.ConvertName(name));
 var client = new ElasticsearchClient(settings);
 
-var collection = new ElasticsearchVectorStoreRecordCollection<Hotel>(
+var collection = new ElasticsearchCollection<string, Hotel>(
     client,
-    "skhotelsjson");
+    "hotelsjson",
+    ownsClient: true);
 ```
 
 Since a naming policy of snake case upper was chosen, here is an example of how this data type will be set in Elasticsearch.
@@ -180,24 +190,24 @@ using Microsoft.Extensions.VectorData;
 
 public class Hotel
 {
-    [VectorStoreRecordKey]
+    [VectorStoreKey]
     public string HotelId { get; set; }
 
-    [VectorStoreRecordData(IsFilterable = true)]
+    [VectorStoreData(IsIndexed = true)]
     public string HotelName { get; set; }
 
     [JsonPropertyName("HOTEL_DESCRIPTION")]
-    [VectorStoreRecordData(IsFullTextSearchable = true)]
+    [VectorStoreData(IsFullTextIndexed = true)]
     public string Description { get; set; }
 
-    [VectorStoreRecordVector(Dimensions: 4, DistanceFunction.CosineSimilarity, IndexKind.Hnsw)]
+    [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Hnsw)]
     public ReadOnlyMemory<float>? DescriptionEmbedding { get; set; }
 }
 ```
 
 ```json
 {
-  "_index" : "skhotelsjson",
+  "_index" : "hotelsjson",
   "_id" : "h1",
   "_source" : {
     "HOTEL_NAME" : "Hotel Happy",

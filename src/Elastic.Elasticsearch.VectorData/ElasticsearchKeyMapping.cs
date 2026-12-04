@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Contains helper methods for mapping keys to and from the format required by Elasticsearch.
@@ -38,9 +38,9 @@ internal static class ElasticsearchKeyMapping
     {
         return key switch
         {
-            string => (string)(object)key,
-            long => key.ToString()!,
-            Guid => key.ToString()!,
+            string value => value,
+            long value => value.ToString(CultureInfo.InvariantCulture),
+            Guid value => value.ToString(),
             _ => throw new NotSupportedException($"The provided key type '{key.GetType().Name}' is not supported by Elasticsearch.")
         };
     }

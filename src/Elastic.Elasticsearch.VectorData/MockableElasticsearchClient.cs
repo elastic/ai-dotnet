@@ -17,11 +17,10 @@ using Elastic.Clients.Elasticsearch.QueryDsl;
 using Elastic.Transport;
 using Elastic.Transport.Products.Elasticsearch;
 
-using Microsoft.SemanticKernel;
 
 using ExistsRequest = Elastic.Clients.Elasticsearch.IndexManagement.ExistsRequest;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 #pragma warning disable CA1852 // TODO: Remove after using MockableElasticsearchClient in unit tests
 
@@ -34,7 +33,7 @@ internal class MockableElasticsearchClient :
 {
     private static readonly RequestConfiguration CustomUserAgentRequestConfiguration = new()
     {
-        UserAgent = UserAgent.Create("elasticsearch-net", typeof(IElasticsearchClientSettings), ["integration=MSSK"]),
+        UserAgent = UserAgent.Create("elasticsearch-net", typeof(IElasticsearchClientSettings), ["integration=MEVD"]),
         ThrowExceptions = true // TODO: Fixme.
     };
 
@@ -243,9 +242,8 @@ internal class MockableElasticsearchClient :
     /// <param name="id"></param>
     /// <param name="document"></param>
     /// <param name="cancellationToken"></param>
-    /// <returns></returns>
     /// <exception cref="TransportException"></exception>
-    public virtual async Task<string> IndexDocumentAsync<TDocument>(
+    public virtual async Task IndexDocumentAsync<TDocument>(
         IndexName indexName,
         Id id,
         TDocument document,
@@ -264,8 +262,6 @@ internal class MockableElasticsearchClient :
             .ConfigureAwait(false);
 
         ThrowOnError(response);
-
-        return response.Id;
     }
 
     /// <summary>

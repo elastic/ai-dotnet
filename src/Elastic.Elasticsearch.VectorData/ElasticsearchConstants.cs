@@ -1,4 +1,4 @@
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 internal static class ElasticsearchConstants
 {

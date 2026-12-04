@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Defines an interface for mapping between a storage model and the consumer record data model.

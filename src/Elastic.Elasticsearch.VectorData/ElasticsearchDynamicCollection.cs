@@ -7,7 +7,7 @@ using System.Collections.Generic;
 
 using Elastic.Clients.Elasticsearch;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Represents a collection of vector store records in an Elasticsearch database, mapped to a dynamic <c>Dictionary&lt;string, object?&gt;</c>.
