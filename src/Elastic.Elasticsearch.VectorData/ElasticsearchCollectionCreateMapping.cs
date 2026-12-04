@@ -9,7 +9,7 @@ using Elastic.Clients.Elasticsearch.Mapping;
 using Microsoft.Extensions.VectorData;
 using Microsoft.Extensions.VectorData.ProviderServices;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Contains mapping helpers to use when creating an Elasticsearch vector collection.

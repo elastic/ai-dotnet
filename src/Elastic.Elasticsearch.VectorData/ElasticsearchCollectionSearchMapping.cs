@@ -7,13 +7,12 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Elastic.Clients.Elasticsearch.QueryDsl;
-using Elastic.SemanticKernel.Connectors.Elasticsearch.Internal.Helpers;
+using Elastic.Elasticsearch.VectorData.Internal.Helpers;
 
 using Microsoft.Extensions.VectorData;
 using Microsoft.Extensions.VectorData.ProviderServices;
-using Microsoft.SemanticKernel;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Contains mapping helpers to use when searching for documents using Elasticsearch.

@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Contains helper methods for mapping keys to and from the format required by Elasticsearch.

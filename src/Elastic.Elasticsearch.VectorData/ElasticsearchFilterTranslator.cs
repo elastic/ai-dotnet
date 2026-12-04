@@ -8,12 +8,12 @@ using System.Linq.Expressions;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
-using Elastic.SemanticKernel.Connectors.Elasticsearch.Internal.Helpers;
+using Elastic.Elasticsearch.VectorData.Internal.Helpers;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 internal sealed class ElasticsearchFilterTranslator
 {

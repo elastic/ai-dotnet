@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 #if ELASTIC_EXTENSIONS_AI
 namespace Elastic.Extensions.AI;
 #else
-namespace Microsoft.SemanticKernel;
+namespace Elastic.Elasticsearch.VectorData;
 #endif
 
 #pragma warning disable IDE0007

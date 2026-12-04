@@ -1,6 +1,6 @@
 using System;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch.Internal.Helpers;
+namespace Elastic.Elasticsearch.VectorData.Internal.Helpers;
 
 internal static class FieldValueFactory
 {

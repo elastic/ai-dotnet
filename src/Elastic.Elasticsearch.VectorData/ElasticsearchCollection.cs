@@ -21,9 +21,8 @@ using Elastic.Transport;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
 using Microsoft.Extensions.VectorData.ProviderServices;
-using Microsoft.SemanticKernel;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Service for storing and retrieving vector records, that uses Elasticsearch as the underlying storage.

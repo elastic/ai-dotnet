@@ -4,7 +4,7 @@
 
 using Microsoft.Extensions.AI;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
 /// Options when creating a <see cref="ElasticsearchVectorStore" />.

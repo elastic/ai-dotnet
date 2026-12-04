@@ -6,11 +6,10 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 
 using Elastic.Clients.Elasticsearch;
-using Elastic.SemanticKernel.Connectors.Elasticsearch;
+using Elastic.Elasticsearch.VectorData;
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData;
-using Microsoft.SemanticKernel;
 
 namespace Microsoft.Extensions.DependencyInjection;
 

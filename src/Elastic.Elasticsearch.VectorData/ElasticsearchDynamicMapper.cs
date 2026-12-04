@@ -12,12 +12,11 @@ using Elastic.Transport.Extensions;
 
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.VectorData.ProviderServices;
-using Microsoft.SemanticKernel;
 
-namespace Elastic.SemanticKernel.Connectors.Elasticsearch;
+namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
-/// A mapper that maps between the generic Semantic Kernel data model and the model that the data is stored under,
+/// A mapper that maps between the record data model and the model that the data is stored under,
 /// within Elasticsearch.
 /// </summary>
 internal sealed class ElasticsearchDynamicMapper :
