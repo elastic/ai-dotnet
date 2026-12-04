@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -136,9 +137,42 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query TranslateMethodCall(MethodCallExpression methodCall)
     {
-        return TryMatchContains(methodCall, out var source, out var item)
-            ? TranslateContains(source, item)
-            : throw new NotSupportedException($"Unsupported method call: {methodCall.Method.DeclaringType?.Name}.{methodCall.Method.Name}.");
+        if (TryMatchContains(methodCall, out var source, out var item))
+        {
+            return TranslateContains(source, item);
+        }
+
+        // Enumerable.Any() with a Contains predicate (r => r.Strings.Any(s => values.Contains(s))).
+        if (methodCall is { Method.Name: nameof(Enumerable.Any), Arguments: [var anySource, LambdaExpression lambda] }
+            && methodCall.Method.DeclaringType == typeof(Enumerable))
+        {
+            return TranslateAny(anySource, lambda);
+        }
+
+        throw new NotSupportedException($"Unsupported method call: {methodCall.Method.DeclaringType?.Name}.{methodCall.Method.Name}.");
+    }
+
+    private Query TranslateAny(Expression source, LambdaExpression lambda)
+    {
+        // r.Strings.Any(s => values.Contains(s)): a terms query matches a document when any element of the field is one of the values.
+        if (!TryBindProperty(source, out var property)
+            || lambda.Body is not MethodCallExpression containsCall
+            || !TryMatchContains(containsCall, out var values, out var item)
+            || item != lambda.Parameters[0])
+        {
+            throw new NotSupportedException("Unsupported method call: Enumerable.Any.");
+        }
+
+        var elements = values switch
+        {
+            NewArrayExpression newArray => newArray.Expressions.Select(e => e is ConstantExpression { Value: var value }
+                ? value
+                : throw new NotSupportedException("Inline array elements must be constants.")),
+            ConstantExpression { Value: IEnumerable enumerable and not string } => enumerable.Cast<object?>(),
+            _ => throw new NotSupportedException("Unsupported method call: Enumerable.Any.")
+        };
+
+        return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToFieldValue).ToArray()));
     }
 
     private Query TranslateContains(Expression source, Expression item)
