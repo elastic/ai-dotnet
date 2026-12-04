@@ -6,7 +6,8 @@ Repository for Elastic's AI integrations for .NET:
 
 - [`Elastic.Elasticsearch.VectorData`](./src/Elastic.Elasticsearch.VectorData): the official Elasticsearch provider
   for [Microsoft.Extensions.VectorData](https://learn.microsoft.com/dotnet/ai/vector-stores/overview).
-- [`Elastic.Extensions.AI`](./src/Elastic.Extensions.AI): Elasticsearch embedding generator implementing [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/ai-extensions).
+- [`Elastic.Extensions.AI`](./src/Elastic.Extensions.AI): Elasticsearch embedding generator implementing
+  [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/ai-extensions).
 
 ## Elastic.Elasticsearch.VectorData
 
@@ -32,6 +33,14 @@ an application:
 The package requires `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 or later. That version has no
 `VectorSearchFilter`, so a search takes its filter as a LINQ expression in `VectorSearchOptions<TRecord>.Filter`.
 
+Version 10 of `Microsoft.Extensions.VectorData.Abstractions` also changes these points:
+
+- An application that also uses Semantic Kernel needs Semantic Kernel 1.72.0 or later. Earlier versions build against
+  version 9 of `Microsoft.Extensions.VectorData.Abstractions`.
+- The key type of a collection must be `object` or the type of the key property of the record. A collection with
+  another key type, such as `string` for a `Guid` key property, throws `InvalidOperationException` when the
+  application creates it.
+
 ## Overview
 
 The Elasticsearch provider can be used to access and manage data in Elasticsearch. The provider has the following
@@ -41,7 +50,7 @@ characteristics.
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Collection maps to                    | Elasticsearch index                                                                                                                                                                                              |
 | Supported key property types          | <ul><li>`string`</li><li>`long`</li><li>`Guid`</li></ul>                                                                                                                                                         |
-| Supported auto-generated key types    | `Guid` |
+| Supported auto-generated key types    | `Guid`                                                                                                                                                                                                           |
 | Supported data property types         | All types that are supported by `System.Text.Json` (etiher built-in or by using a custom converter)                                                                                                              |
 | Supported vector property types       | <ul><li>`Embedding<float>`</li><li>`float[]`</li><li>`ICollection<float>`</li><li>`IEnumerable<float>`</li><li>`IList<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`ReadOnlyMemory<float>`</li></ul> |
 | Supported index types                 | <ul><li>HNSW (32, 8, or 4 bit or BBQ)</li><li>FLAT (32, 8, or 4 bit or BBQ)</li></ul>                                                                                                                            |
@@ -52,7 +61,7 @@ characteristics.
 | IsFullTextIndexed supported?          | Yes                                                                                                                                                                                                              |
 | StoragePropertyName supported?        | No, use `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                                                                                |
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
-| ScoreThreshold supported?             | No |
+| ScoreThreshold supported?             | No                                                                                                                                                                                                               |
 
 ## Getting Started
 
