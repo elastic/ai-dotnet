@@ -564,11 +564,27 @@ public class ElasticsearchCollection<TKey, TRecord> :
             : ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty, _semanticKernelConnectorCompatibility);
     }
 
-    // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
-    private static int GetK(int top, int skip) => Math.Max(10, top + skip);
+    // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.
+    private const int MaxCandidates = 10_000;
 
-    // The candidates on each shard: twice the neighbors, at least 20, and no more than the 10,000 Elasticsearch takes.
-    private static int GetNumCandidates(int top, int skip) => Math.Max(GetK(top, skip), Math.Min(10_000, Math.Max(20, 2 * GetK(top, skip))));
+    // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
+    private static int GetK(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
+    {
+        if ((long)top + skip > MaxCandidates)
+        {
+            // top when it is over the limit alone, Skip when it brings the sum over.
+            var message = $"top {top} + Skip {skip} is {(long)top + skip}, and Elasticsearch finds at most {MaxCandidates} nearest neighbors.";
+            throw top > MaxCandidates
+                ? new ArgumentOutOfRangeException(nameof(top), top, message)
+                : new ArgumentOutOfRangeException(skipName, skip, message);
+        }
+
+        return Math.Max(10, top + skip);
+    }
+
+    // The candidates on each shard: twice the neighbors, at least 20, and no more than Elasticsearch takes.
+    private static int GetNumCandidates(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
+        => Math.Min(MaxCandidates, Math.Max(20, 2 * GetK(top, skip, skipName)));
 
     // A threshold keeps the records whose score is at least it for a similarity or the Elasticsearch _score, and at most it for a
     // distance. The hits come from the best, so the records it keeps are the best ones of the search.
