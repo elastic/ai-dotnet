@@ -420,8 +420,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             QueryVector = searchVector,
             Filter = filter is null ? null : [filter],
-            K = 10,
-            NumCandidates = 20
+            K = GetK(top, options.Skip),
+            NumCandidates = GetNumCandidates(top, options.Skip)
         };
 
         // TODO: factors
@@ -477,7 +477,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build search query.
 
-        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: 10, numCandidates: 20)
+        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: GetK(top, options.Skip), numCandidates: GetNumCandidates(top, options.Skip))
         {
             QueryVector = searchVector,
             Filter = filter is null ? null : [filter]
@@ -517,6 +517,12 @@ public class ElasticsearchCollection<TKey, TRecord> :
             yield return result;
         }
     }
+
+    // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
+    private static int GetK(int top, int skip) => Math.Max(10, top + skip);
+
+    // The candidates on each shard: twice the neighbors, at least 20, and no more than the 10,000 Elasticsearch takes.
+    private static int GetNumCandidates(int top, int skip) => Math.Max(GetK(top, skip), Math.Min(10_000, Math.Max(20, 2 * GetK(top, skip))));
 
     private static void ThrowIfScoreThresholdSet(double? scoreThreshold)
     {
