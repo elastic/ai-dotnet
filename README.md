@@ -35,8 +35,8 @@ The package requires `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 or l
 
 Version 10 of `Microsoft.Extensions.VectorData.Abstractions` also changes these points:
 
-- An application that also uses Semantic Kernel needs Semantic Kernel 1.72.0 or later. Earlier versions build against
-  version 9 of `Microsoft.Extensions.VectorData.Abstractions`.
+- An application that also uses Semantic Kernel needs Semantic Kernel 1.72.0 or later. Each earlier version that
+  depends on `Microsoft.Extensions.VectorData.Abstractions` builds against version 9.
 - The key type of a collection must be `object` or the type of the key property of the record. A collection with
   another key type, such as `string` for a `Guid` key property, throws `InvalidOperationException` when the
   application creates it.
@@ -51,7 +51,7 @@ characteristics.
 | Collection maps to                    | Elasticsearch index                                                                                                                                                                                              |
 | Supported key property types          | <ul><li>`string`</li><li>`long`</li><li>`Guid`</li></ul>                                                                                                                                                         |
 | Supported auto-generated key types    | `Guid`                                                                                                                                                                                                           |
-| Supported data property types         | All types that are supported by `System.Text.Json` (etiher built-in or by using a custom converter)                                                                                                              |
+| Supported data property types         | All types that are supported by `System.Text.Json` (either built-in or by using a custom converter)                                                                                                              |
 | Supported vector property types       | <ul><li>`Embedding<float>`</li><li>`float[]`</li><li>`ICollection<float>`</li><li>`IEnumerable<float>`</li><li>`IList<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`ReadOnlyMemory<float>`</li></ul> |
 | Supported index types                 | <ul><li>HNSW (32, 8, or 4 bit or BBQ)</li><li>FLAT (32, 8, or 4 bit or BBQ)</li></ul>                                                                                                                            |
 | Supported distance functions          | <ul><li>CosineSimilarity</li><li>DotProductSimilarity</li><li>EuclideanDistance</li><li>MaxInnerProduct</li></ul>                                                                                                |
@@ -59,7 +59,7 @@ characteristics.
 | Supports multiple vectors in a record | Yes                                                                                                                                                                                                              |
 | IsIndexed supported?                  | Yes                                                                                                                                                                                                              |
 | IsFullTextIndexed supported?          | Yes                                                                                                                                                                                                              |
-| StoragePropertyName supported?        | No, use `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                                                                                |
+| StorageName supported?                | Only in the definition of a dynamic collection. A typed record uses `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                    |
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
 | ScoreThreshold supported?             | No                                                                                                                                                                                                               |
 
@@ -144,6 +144,7 @@ data model property name is required. It is also possible to use a custom `JsonS
 a custom source serializer must be configured.
 
 ```csharp
+using System.Text.Json;
 using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.Serialization;
@@ -166,6 +167,7 @@ var collection = new ElasticsearchCollection<string, Hotel>(
 As an alternative, the `DefaultFieldNameInferrer` lambda function can be configured to achieve the same result or to even further customize property naming based on dynamic conditions.
 
 ```csharp
+using System.Text.Json;
 using Elastic.Elasticsearch.VectorData;
 using Elastic.Clients.Elasticsearch;
 
