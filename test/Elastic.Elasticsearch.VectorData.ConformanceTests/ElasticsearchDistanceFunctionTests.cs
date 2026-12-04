@@ -4,8 +4,6 @@
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 
-using Microsoft.Extensions.VectorData;
-
 using VectorData.ConformanceTests;
 using VectorData.ConformanceTests.Support;
 
@@ -16,9 +14,6 @@ namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
 public class ElasticsearchDistanceFunctionTests(ElasticsearchDistanceFunctionTests.Fixture fixture)
     : DistanceFunctionTests<string>(fixture), IClassFixture<ElasticsearchDistanceFunctionTests.Fixture>
 {
-    // Elasticsearch takes dot_product only for unit-length vectors, and the test vectors are not.
-    public override Task DotProductSimilarity() => Assert.ThrowsAsync<VectorStoreException>(base.DotProductSimilarity);
-
     // Elasticsearch has no similarity for these functions on float vectors.
     public override Task ManhattanDistance() => Assert.ThrowsAsync<NotSupportedException>(base.ManhattanDistance);
 

@@ -135,7 +135,9 @@ internal static class ElasticsearchCollectionCreateMapping
         {
             DistanceFunction.CosineSimilarity => DenseVectorSimilarity.Cosine,
             DistanceFunction.CosineDistance => DenseVectorSimilarity.Cosine,
-            DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.DotProduct,
+            // dot_product takes unit-length vectors only; max_inner_product takes any vector.
+            DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
+            DistanceFunction.NegativeDotProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
             DistanceFunction.EuclideanDistance => DenseVectorSimilarity.L2Norm,
             DistanceFunction.EuclideanSquaredDistance => DenseVectorSimilarity.L2Norm,
             maxInnerProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
@@ -163,8 +165,8 @@ internal static class ElasticsearchCollectionCreateMapping
         // https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector#dense-vector-similarity
         return vectorProperty.DistanceFunction switch
         {
-            // cosine and dot_product: _score = (1 + similarity) / 2.
-            null or DistanceFunction.CosineSimilarity or DistanceFunction.DotProductSimilarity => (2 * s) - 1,
+            // cosine: _score = (1 + similarity) / 2.
+            null or DistanceFunction.CosineSimilarity => (2 * s) - 1,
             DistanceFunction.CosineDistance => 1 - ((2 * s) - 1),
 
             // l2_norm: _score = 1 / (1 + distance²).
@@ -172,7 +174,8 @@ internal static class ElasticsearchCollectionCreateMapping
             DistanceFunction.EuclideanSquaredDistance => Math.Max(0, (1 / s) - 1),
 
             // max_inner_product: _score = 1 / (1 - dot) for a negative dot product, dot + 1 otherwise.
-            maxInnerProductSimilarity => s >= 1 ? s - 1 : 1 - (1 / s),
+            DistanceFunction.DotProductSimilarity or maxInnerProductSimilarity => s >= 1 ? s - 1 : 1 - (1 / s),
+            DistanceFunction.NegativeDotProductSimilarity => -(s >= 1 ? s - 1 : 1 - (1 / s)),
 
             _ => s
         };
