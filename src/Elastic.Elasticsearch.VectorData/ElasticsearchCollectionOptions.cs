@@ -36,8 +36,9 @@ public sealed class ElasticsearchCollectionOptions :
     /// With <see langword="true"/>: a vector search returns the Elasticsearch <c>_score</c>, and a score threshold keeps the
     /// records whose <c>_score</c> is at least it; a dynamic collection returns the key of a record as a <see cref="string"/>;
     /// an index kind or a distance function that Elasticsearch does not support throws <see cref="System.InvalidOperationException"/>;
-    /// a new index for <c>DotProductSimilarity</c> uses the similarity <c>dot_product</c>; and a vector property without a
-    /// distance function gets <c>int8_hnsw</c>, whatever its index kind.
+    /// a new index for <c>DotProductSimilarity</c> uses the similarity <c>dot_product</c>; a vector property without a
+    /// distance function gets <c>int8_hnsw</c>, whatever its index kind; and a <see cref="decimal"/> data property is a
+    /// <c>keyword</c> in a new index.
     /// </para>
     /// <para>
     /// Also with <see langword="true"/>, what 0.3.1 refused or got wrong keeps working: the filters <c>r => true</c>, on dates,

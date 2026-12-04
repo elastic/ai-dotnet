@@ -64,6 +64,8 @@ internal static class ElasticsearchCollectionCreateMapping
                     { } t when t == typeof(ulong) => new UnsignedLongNumberProperty(),
                     { } t when t == typeof(double) => new DoubleNumberProperty(),
                     { } t when t == typeof(float) => new FloatNumberProperty(),
+                    // A number, so that 8.5 and 8.50 are equal and the comparisons are numeric; 0.3.1 indexed the text.
+                    { } t when t == typeof(decimal) && !semanticKernelConnectorCompatibility => new DoubleNumberProperty(),
                     { } t when t == typeof(DateTime) => new DateProperty(),
                     { } t when t == typeof(DateTimeOffset) => new DateProperty(),
                     _ => new KeywordProperty()
