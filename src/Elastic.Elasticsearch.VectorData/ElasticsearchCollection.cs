@@ -61,7 +61,11 @@ public class ElasticsearchCollection<TKey, TRecord> :
     /// <summary>Whether the collection behaves as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.</summary>
     private readonly bool _semanticKernelConnectorCompatibility;
 
-    /// <summary>The similarity of each vector field in the index, read once: an index created before can have another one.</summary>
+    /// <summary>
+    /// The similarity of each vector field in the index, read at the first search: an index created before can have another one.
+    /// <see cref="EnsureCollectionExistsAsync"/> and <see cref="EnsureCollectionDeletedAsync"/> forget it; an index that another
+    /// process recreates with another similarity needs one of them, or a new collection object.
+    /// </summary>
     private Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>>? _indexSimilarities;
 
     /// <summary>
@@ -174,6 +178,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
     /// <inheritdoc />
     public override async Task EnsureCollectionExistsAsync(CancellationToken cancellationToken = default)
     {
+        // The next search reads the similarities of the index again, also of an index another process recreated.
+        _indexSimilarities = null;
+
         // Don't even try to create if the collection already exists.
         if (await CollectionExistsAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -181,7 +188,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model, _semanticKernelConnectorCompatibility);
-        _indexSimilarities = null;
 
         await RunOperationAsync(
             "indices.create",
