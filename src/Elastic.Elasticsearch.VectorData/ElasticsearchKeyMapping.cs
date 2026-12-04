@@ -33,6 +33,26 @@ internal static class ElasticsearchKeyMapping
         throw new NotSupportedException($"The provided key type '{typeof(TKey).Name}' is not supported by Elasticsearch.");
     }
 
+    public static object ElasticsearchIdToKey(string id, Type keyType)
+    {
+        if (keyType == typeof(object) || keyType == typeof(string))
+        {
+            return id;
+        }
+
+        if (keyType == typeof(long))
+        {
+            return long.Parse(id, CultureInfo.InvariantCulture);
+        }
+
+        if (keyType == typeof(Guid))
+        {
+            return Guid.Parse(id);
+        }
+
+        throw new NotSupportedException($"The provided key type '{keyType.Name}' is not supported by Elasticsearch.");
+    }
+
     public static string KeyToElasticsearchId<TKey>(TKey key)
         where TKey : notnull
     {
