@@ -134,10 +134,47 @@ internal static class ElasticsearchCollectionCreateMapping
         return vectorProperty.DistanceFunction switch
         {
             DistanceFunction.CosineSimilarity => DenseVectorSimilarity.Cosine,
+            DistanceFunction.CosineDistance => DenseVectorSimilarity.Cosine,
             DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.DotProduct,
             DistanceFunction.EuclideanDistance => DenseVectorSimilarity.L2Norm,
+            DistanceFunction.EuclideanSquaredDistance => DenseVectorSimilarity.L2Norm,
             maxInnerProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
             _ => throw new NotSupportedException($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+        };
+    }
+
+    /// <summary>
+    /// Gets the score of a vector search hit as the value of the distance function of the vector property, from the
+    /// Elasticsearch <c>_score</c>, which Elasticsearch derives from the similarity of the index so that a higher score is
+    /// better.
+    /// </summary>
+    /// <param name="vectorProperty">The vector property the search ran on.</param>
+    /// <param name="score">The <c>_score</c> of the hit.</param>
+    /// <returns>The value of the distance function.</returns>
+    public static double? GetDistanceFunctionScore(VectorPropertyModel vectorProperty, double? score)
+    {
+        const string maxInnerProductSimilarity = "max_inner_product";
+
+        if (score is not { } s)
+        {
+            return null;
+        }
+
+        // https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector#dense-vector-similarity
+        return vectorProperty.DistanceFunction switch
+        {
+            // cosine and dot_product: _score = (1 + similarity) / 2.
+            null or DistanceFunction.CosineSimilarity or DistanceFunction.DotProductSimilarity => (2 * s) - 1,
+            DistanceFunction.CosineDistance => 1 - ((2 * s) - 1),
+
+            // l2_norm: _score = 1 / (1 + distance²).
+            DistanceFunction.EuclideanDistance => Math.Sqrt(Math.Max(0, (1 / s) - 1)),
+            DistanceFunction.EuclideanSquaredDistance => Math.Max(0, (1 / s) - 1),
+
+            // max_inner_product: _score = 1 / (1 - dot) for a negative dot product, dot + 1 otherwise.
+            maxInnerProductSimilarity => s >= 1 ? s - 1 : 1 - (1 / s),
+
+            _ => s
         };
     }
 }

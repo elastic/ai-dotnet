@@ -27,8 +27,5 @@ public class ElasticsearchDistanceFunctionTests(ElasticsearchDistanceFunctionTes
     public new class Fixture : DistanceFunctionTests<string>.Fixture
     {
         public override TestStore TestStore => ElasticsearchTestStore.Instance;
-
-        // The scores are the Elasticsearch _score, not the value of the distance function (#28).
-        public override bool AssertScores => false;
     }
 }

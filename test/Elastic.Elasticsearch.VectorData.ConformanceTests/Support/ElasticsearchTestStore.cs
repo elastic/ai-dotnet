@@ -49,7 +49,7 @@ internal sealed class ElasticsearchTestStore : TestStore
     public override string AdjustCollectionName(string baseName) => baseName.ToLowerInvariant();
 #pragma warning restore CA1308
 
-    // The scores are the Elasticsearch _score, not the value of the distance function (#28), so a threshold can't be compared with them.
+    // The connector throws for a score threshold.
     public override bool SupportsScoreThreshold => false;
 
     // Elasticsearch makes writes and deletes visible to searches at the next refresh: refresh the index first, or the wait can

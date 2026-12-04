@@ -442,7 +442,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
-        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors), x.Score));
+        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(
+            _mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors),
+            ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, x.Score)));
 
         foreach (var result in mappedResults)
         {
