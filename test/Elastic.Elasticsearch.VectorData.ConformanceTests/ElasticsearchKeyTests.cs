@@ -1,0 +1,137 @@
+// Licensed to Elasticsearch B.V under one or more agreements.
+// Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
+// See the LICENSE file in the project root for more information.
+
+using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
+using Elastic.Transport;
+
+using Microsoft.Extensions.VectorData;
+
+using Xunit;
+
+namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
+
+// A document whose _id is not a value of the type of the key property, as an index written by other code can hold.
+public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    // A typed collection reads the id as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, with SemanticKernelConnectorCompatibility
+    // and without it: an id that is not a Guid throws FormatException, and "+5" is the long 5.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_typed_collection_reads_the_id_as_0_3_1(bool compatibility)
+    {
+        var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility });
+
+        var guids = store.GetCollection<Guid, GuidRecord>(fixture.TestStore.AdjustCollectionName($"typed_guid_key_{compatibility}"));
+        await guids.EnsureCollectionDeletedAsync(Cancellation);
+        await guids.EnsureCollectionExistsAsync(Cancellation);
+        await WriteDocumentAsync(guids.Name, "abc");
+
+        await Assert.ThrowsAsync<FormatException>(() => guids.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        var longs = store.GetCollection<long, LongRecord>(fixture.TestStore.AdjustCollectionName($"typed_long_key_{compatibility}"));
+        await longs.EnsureCollectionDeletedAsync(Cancellation);
+        await longs.EnsureCollectionExistsAsync(Cancellation);
+        await WriteDocumentAsync(longs.Name, "+5");
+
+        var record = await longs.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(5, record.Key);
+    }
+
+    [Fact]
+    public async Task A_dynamic_collection_throws_VectorStoreException_for_an_id_that_is_not_a_key()
+    {
+        using var collection = await CreateCollectionAsync(nameof(A_dynamic_collection_throws_VectorStoreException_for_an_id_that_is_not_a_key), compatibility: false);
+
+        var exception = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("'abc'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("Guid", exception.Message, StringComparison.Ordinal);
+    }
+
+    // The exception names the store, the collection and the operation, as the other exceptions of the collection do.
+    [Fact]
+    public async Task The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation()
+    {
+        using var collection = await CreateCollectionAsync(
+            nameof(The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation), compatibility: false);
+        var metadata = (VectorStoreCollectionMetadata)collection.GetService(typeof(VectorStoreCollectionMetadata))!;
+
+        var get = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        var search = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        foreach (var exception in new[] { get, search })
+        {
+            Assert.Equal(metadata.VectorStoreSystemName, exception.VectorStoreSystemName);
+            Assert.Equal(metadata.VectorStoreName, exception.VectorStoreName);
+            Assert.Equal(collection.Name, exception.CollectionName);
+            Assert.Equal("search", exception.OperationName);
+        }
+    }
+
+    // With SemanticKernelConnectorCompatibility a dynamic collection returns the string id, as 0.3.1 did.
+    [Fact]
+    public async Task Compatibility_returns_the_id_of_a_dynamic_collection_as_a_string()
+    {
+        using var collection = await CreateCollectionAsync(nameof(Compatibility_returns_the_id_of_a_dynamic_collection_as_a_string), compatibility: true);
+
+        var record = await collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal("abc", record["Key"]);
+    }
+
+    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateCollectionAsync(string name, bool compatibility)
+    {
+        VectorStoreCollectionDefinition definition = new()
+        {
+            Properties =
+            [
+                new VectorStoreKeyProperty("Key", typeof(Guid)),
+                new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 4)
+            ]
+        };
+
+        var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility });
+        var collection = store.GetDynamicCollection(fixture.TestStore.AdjustCollectionName(name), definition);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+
+        // Written without the connector, with an _id that is not a Guid.
+        await WriteDocumentAsync(collection.Name, "abc");
+
+        return collection;
+    }
+
+    // A document written without the connector, with the id.
+    private static Task<StringResponse> WriteDocumentAsync(string index, string id)
+        => ElasticsearchTestStore.Instance.Client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT,
+            $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true",
+            PostData.String(/*lang=json,strict*/ """{"vector":[1,0,0,0]}"""),
+            Cancellation);
+
+    public sealed class GuidRecord
+    {
+        [VectorStoreKey]
+        public Guid Key { get; set; }
+
+        [VectorStoreVector(4)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
+    public sealed class LongRecord
+    {
+        [VectorStoreKey]
+        public long Key { get; set; }
+
+        [VectorStoreVector(4)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+}

@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 
+using Microsoft.Extensions.VectorData;
+
 namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
@@ -20,6 +22,8 @@ internal static class ElasticsearchKeyMapping
             return (TKey)(object)id;
         }
 
+        // As Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: an id that is not a value of the key type throws
+        // FormatException.
         if (typeof(TKey) == typeof(long))
         {
             return (TKey)(object)long.Parse(id, CultureInfo.InvariantCulture);
@@ -42,16 +46,22 @@ internal static class ElasticsearchKeyMapping
 
         if (keyType == typeof(long))
         {
-            return long.Parse(id, CultureInfo.InvariantCulture);
+            return long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : throw NotAKey(id, keyType);
         }
 
         if (keyType == typeof(Guid))
         {
-            return Guid.Parse(id);
+            return Guid.TryParse(id, out var guid) ? guid : throw NotAKey(id, keyType);
         }
 
         throw new NotSupportedException($"The provided key type '{keyType.Name}' is not supported by Elasticsearch.");
     }
+
+    // A document written by other code can have an _id that is not a value of the key type. A dynamic collection throws
+    // VectorStoreException for it, and with SemanticKernelConnectorCompatibility returns it as a string, as
+    // Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.
+    private static VectorStoreException NotAKey(string id, Type keyType)
+        => new($"The document id '{id}' is not a value of the key type '{keyType.Name}'.");
 
     public static string KeyToElasticsearchId<TKey>(TKey key)
         where TKey : notnull

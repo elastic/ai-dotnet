@@ -233,7 +233,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
             return default;
         }
 
-        return _mapper.MapFromStorageToDataModel(storageModel.Value, includeVectors);
+        return MapFromStorageToDataModel("get", storageModel.Value, includeVectors);
     }
 
     /// <inheritdoc />
@@ -302,7 +302,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map results.
 
-        var mappedResults = hits.Select(x => _mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors));
+        var mappedResults = hits.Select(x => MapFromStorageToDataModel("search", (x.Id, x.Source!), options.IncludeVectors));
 
         foreach (var result in mappedResults)
         {
@@ -460,7 +460,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                 ? x.Score
                 : ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, similarity, x.Score)))
             .Where(x => options.ScoreThreshold is not { } threshold || MeetsScoreThreshold(vectorProperty, x.Score, threshold))
-            .Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
+            .Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
         {
@@ -529,7 +529,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
-        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors), x.Score));
+        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Id, x.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
         {
@@ -665,6 +665,26 @@ public class ElasticsearchCollection<TKey, TRecord> :
             serviceType == typeof(ElasticsearchClient) ? _elasticsearchClient.ElasticsearchClient :
             serviceType.IsInstanceOfType(this) ? this :
             null;
+    }
+
+    // Maps a document that an operation read to a record. A dynamic collection throws VectorStoreException for a document id that is
+    // not a value of the key type; the exception gets the metadata of the operation, as the other exceptions of the collection have.
+    private TRecord MapFromStorageToDataModel(string operationName, (string? id, JsonObject document) storageModel, bool includeVectors)
+    {
+        try
+        {
+            return _mapper.MapFromStorageToDataModel(storageModel, includeVectors);
+        }
+        catch (VectorStoreException e) when (e.OperationName is null)
+        {
+            throw new VectorStoreException(e.Message, e.InnerException)
+            {
+                VectorStoreSystemName = _collectionMetadata.VectorStoreSystemName,
+                VectorStoreName = _collectionMetadata.VectorStoreName,
+                CollectionName = _collectionMetadata.CollectionName,
+                OperationName = operationName
+            };
+        }
     }
 
     /// <summary>
