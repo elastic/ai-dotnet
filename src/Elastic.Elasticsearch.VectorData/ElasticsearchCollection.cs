@@ -523,6 +523,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     options.IncludeVectors ? null : _vectorFields,
                     options.Skip,
                     top,
+                    GetK(top, options.Skip),
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 

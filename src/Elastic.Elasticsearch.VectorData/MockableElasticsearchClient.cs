@@ -395,6 +395,7 @@ internal class MockableElasticsearchClient :
         Fields? sourceExcludes,
         int? from,
         int? size,
+        int rankWindowSize,
         CancellationToken cancellationToken = default)
     {
         Verify.NotNull(indexName);
@@ -409,7 +410,10 @@ internal class MockableElasticsearchClient :
                     [
                         knn,
                         new StandardRetriever { Query = query }
-                    ]),
+                    ])
+                    {
+                        RankWindowSize = rankWindowSize
+                    },
                     SourceExcludes = sourceExcludes,
                     From = from,
                     Size = size,
