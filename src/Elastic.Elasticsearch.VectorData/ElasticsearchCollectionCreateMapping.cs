@@ -122,7 +122,7 @@ internal static class ElasticsearchCollectionCreateMapping
     /// <exception cref="NotSupportedException">
     /// Thrown if a distance function is chosen that isn't supported by Elasticsearch.
     /// </exception>
-    private static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty)
+    public static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty)
     {
         const string maxInnerProductSimilarity = "max_inner_product";
 
@@ -151,33 +151,37 @@ internal static class ElasticsearchCollectionCreateMapping
     /// better.
     /// </summary>
     /// <param name="vectorProperty">The vector property the search ran on.</param>
+    /// <param name="similarity">The similarity of the field in the index.</param>
     /// <param name="score">The <c>_score</c> of the hit.</param>
     /// <returns>The value of the distance function.</returns>
-    public static double? GetDistanceFunctionScore(VectorPropertyModel vectorProperty, double? score)
+    public static double? GetDistanceFunctionScore(VectorPropertyModel vectorProperty, DenseVectorSimilarity similarity, double? score)
     {
-        const string maxInnerProductSimilarity = "max_inner_product";
-
         if (score is not { } s)
         {
             return null;
         }
 
         // https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/dense-vector#dense-vector-similarity
-        return vectorProperty.DistanceFunction switch
+        var value = similarity switch
         {
-            // cosine: _score = (1 + similarity) / 2.
-            null or DistanceFunction.CosineSimilarity => (2 * s) - 1,
-            DistanceFunction.CosineDistance => 1 - ((2 * s) - 1),
+            // _score = (1 + similarity) / 2: the cosine, or the dot product of unit-length vectors.
+            DenseVectorSimilarity.Cosine or DenseVectorSimilarity.DotProduct => (2 * s) - 1,
 
-            // l2_norm: _score = 1 / (1 + distance²).
-            DistanceFunction.EuclideanDistance => Math.Sqrt(Math.Max(0, (1 / s) - 1)),
-            DistanceFunction.EuclideanSquaredDistance => Math.Max(0, (1 / s) - 1),
+            // _score = 1 / (1 + distance²): the squared distance.
+            DenseVectorSimilarity.L2Norm => Math.Max(0, (1 / s) - 1),
 
-            // max_inner_product: _score = 1 / (1 - dot) for a negative dot product, dot + 1 otherwise.
-            DistanceFunction.DotProductSimilarity or maxInnerProductSimilarity => s >= 1 ? s - 1 : 1 - (1 / s),
-            DistanceFunction.NegativeDotProductSimilarity => -(s >= 1 ? s - 1 : 1 - (1 / s)),
+            // _score = 1 / (1 - dot) for a negative dot product, dot + 1 otherwise: the dot product.
+            DenseVectorSimilarity.MaxInnerProduct => s >= 1 ? s - 1 : 1 - (1 / s),
 
             _ => s
+        };
+
+        return vectorProperty.DistanceFunction switch
+        {
+            DistanceFunction.CosineDistance => 1 - value,
+            DistanceFunction.NegativeDotProductSimilarity => -value,
+            DistanceFunction.EuclideanDistance => Math.Sqrt(value),
+            _ => value
         };
     }
 }

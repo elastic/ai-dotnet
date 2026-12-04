@@ -112,6 +112,46 @@ internal class MockableElasticsearchClient :
     }
 
     /// <summary>
+    ///     Get the similarity of each <c>dense_vector</c> field in the mapping of an index.
+    /// </summary>
+    /// <param name="indexName">The name of the index.</param>
+    /// <param name="cancellationToken">
+    ///     The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None" />.
+    /// </param>
+    /// <returns>The similarity of each <c>dense_vector</c> field, by field name; <see langword="null"/> where the mapping sets none.</returns>
+    public virtual async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(
+        IndexName indexName,
+        CancellationToken cancellationToken = default)
+    {
+        Verify.NotNull(indexName);
+
+        var response = await ElasticsearchClient.Indices
+            .GetMappingAsync(
+                new GetMappingRequest(indexName)
+                {
+                    RequestConfiguration = CustomUserAgentRequestConfiguration
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        ThrowOnError(response);
+
+        var similarities = new Dictionary<string, DenseVectorSimilarity?>();
+        foreach (var index in response.Mappings.Values)
+        {
+            foreach (var property in index.Mappings.Properties ?? [])
+            {
+                if (property.Value is DenseVectorProperty denseVector && property.Key.Name is { } name)
+                {
+                    similarities[name] = denseVector.Similarity;
+                }
+            }
+        }
+
+        return similarities;
+    }
+
+    /// <summary>
     ///     Check if an index exists.
     /// </summary>
     /// <param name="indexName">The name of the index.</param>

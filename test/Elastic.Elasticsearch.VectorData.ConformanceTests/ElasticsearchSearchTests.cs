@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
+using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -38,6 +39,34 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(Enumerable.Range(6, 10).Select(i => $"r{i}"), results.Select(r => r.Record.Key));
     }
 
+    // An index created with dot_product, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did for DotProductSimilarity: the
+    // score follows the similarity of the index, not the one the connector would create.
+    [Fact]
+    public async Task SearchAsync_scores_an_existing_dot_product_index()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(SearchAsync_scores_an_existing_dot_product_index));
+        var client = ElasticsearchTestStore.Instance.Client;
+        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT,
+            $"/{name}",
+            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""), Cancellation);
+
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
+        await collection.UpsertAsync(
+        [
+            new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } },
+            new DotProductRecord { Key = "orthogonal", Vector = new float[] { 0, 1, 0, 0 } },
+            new DotProductRecord { Key = "opposite", Vector = new float[] { -1, 0, 0, 0 } },
+        ], Cancellation);
+        await client.Indices.RefreshAsync(name, Cancellation);
+
+        var results = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 3, cancellationToken: Cancellation).ToListAsync(Cancellation);
+
+        Assert.Equal(["same", "orthogonal", "opposite"], results.Select(r => r.Record.Key));
+        Assert.Equal([1d, 0d, -1d], results.Select(r => Math.Round(r.Score!.Value, 2)));
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name)
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName(name));
@@ -52,6 +81,15 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         await ElasticsearchTestStore.Instance.Client.Indices.RefreshAsync(collection.Name, Cancellation);
 
         return collection;
+    }
+
+    public sealed class DotProductRecord
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
+        public ReadOnlyMemory<float> Vector { get; set; }
     }
 
     public sealed class Record

@@ -15,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Elastic.Clients.Elasticsearch;
+using Elastic.Clients.Elasticsearch.Mapping;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Elastic.Transport;
 
@@ -56,6 +57,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
     private readonly IElasticsearchMapper<TRecord, (string? id, JsonObject document)> _mapper;
 
     private readonly Fields _vectorFields;
+
+    /// <summary>The similarity of each vector field in the index, read once: an index created before can have another one.</summary>
+    private Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>>? _indexSimilarities;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ElasticsearchCollection{TKey,TRecord}" /> class.
@@ -173,6 +177,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model);
+        _indexSimilarities = null;
 
         await RunOperationAsync(
             "indices.create",
@@ -189,6 +194,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                 "indices.delete",
                 () => _elasticsearchClient.DeleteIndexAsync(Name, cancellationToken))
                 .ConfigureAwait(false);
+            _indexSimilarities = null;
         }
         catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 404 })
         {
@@ -442,9 +448,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
+        var similarity = await GetIndexSimilarityAsync(vectorProperty).ConfigureAwait(false);
         var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(
             _mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors),
-            ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, x.Score)));
+            ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, similarity, x.Score)));
 
         foreach (var result in mappedResults)
         {
@@ -518,6 +525,33 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             yield return result;
         }
+    }
+
+    // The similarity the index has for a vector property, which sets how the _score of a hit follows from it: an index created
+    // by an earlier version, or by hand, can have another one than the connector creates now. The read is shared by the searches of
+    // the collection, so no search cancels it.
+    private async Task<DenseVectorSimilarity> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty)
+    {
+        var read = _indexSimilarities ??= RunOperationAsync(
+            "indices.get_mapping",
+            () => _elasticsearchClient.GetVectorSimilaritiesAsync(Name, CancellationToken.None));
+
+        IReadOnlyDictionary<string, DenseVectorSimilarity?> similarities;
+        try
+        {
+            similarities = await read.ConfigureAwait(false);
+        }
+        catch
+        {
+            // Read it again next time.
+            _indexSimilarities = null;
+            throw;
+        }
+
+        // Elasticsearch takes cosine where the mapping sets no similarity.
+        return similarities.TryGetValue(vectorProperty.StorageName, out var similarity)
+            ? similarity ?? DenseVectorSimilarity.Cosine
+            : ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty);
     }
 
     // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
