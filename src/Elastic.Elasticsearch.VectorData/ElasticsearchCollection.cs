@@ -542,20 +542,18 @@ public class ElasticsearchCollection<TKey, TRecord> :
     // the collection, so no search cancels it.
     private async Task<DenseVectorSimilarity> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty)
     {
-        var read = _indexSimilarities ??= RunOperationAsync(
-            "indices.get_mapping",
-            () => _elasticsearchClient.GetVectorSimilaritiesAsync(Name, CancellationToken.None));
+        var read = _indexSimilarities ??= ReadIndexSimilaritiesAsync();
 
         IReadOnlyDictionary<string, DenseVectorSimilarity?> similarities;
         try
         {
             similarities = await read.ConfigureAwait(false);
         }
-        catch
+        catch (VectorStoreException)
         {
-            // Read it again next time.
+            // Score by the distance function of the property for this search, and read it again next time.
             _indexSimilarities = null;
-            throw;
+            similarities = NoSimilarities;
         }
 
         // Elasticsearch takes cosine where the mapping sets no similarity.
@@ -566,6 +564,25 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
     // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.
     private const int MaxCandidates = 10_000;
+
+    private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> NoSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
+
+    private async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> ReadIndexSimilaritiesAsync()
+    {
+        try
+        {
+            return await RunOperationAsync(
+                    "indices.get_mapping",
+                    () => _elasticsearchClient.GetVectorSimilaritiesAsync(Name, CancellationToken.None))
+                .ConfigureAwait(false);
+        }
+        catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 401 or 403 })
+        {
+            // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping: the collection
+            // scores by the distance function of the property, as for an index the connector created.
+            return NoSimilarities;
+        }
+    }
 
     // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
     private static int GetK(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
