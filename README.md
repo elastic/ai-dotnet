@@ -41,6 +41,27 @@ Version 10 of `Microsoft.Extensions.VectorData.Abstractions` also changes these 
   another key type, such as `string` for a `Guid` key property, throws `InvalidOperationException` when the
   application creates it.
 
+The provider follows `Microsoft.Extensions.VectorData`, and so differs from
+`Elastic.SemanticKernel.Connectors.Elasticsearch` in these points:
+
+- The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
+  `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
+  for `EuclideanDistance` an exact match scores 0 instead of 1.
+- A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
+  instead of a `string`.
+- An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
+  `InvalidOperationException`.
+- A new index for `DotProductSimilarity` uses the similarity `max_inner_product` instead of `dot_product`, so it takes
+  vectors that are not unit-length. An existing index keeps its similarity, and its scores follow it.
+- A vector property that sets an index kind and no distance function gets that index kind in a new index, instead of
+  `int8_hnsw`.
+
+To keep these five points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
+`SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or `ElasticsearchCollectionOptions`.
+What 0.3.1 refused or got wrong keeps working with it: the filters `r => true`, on dates, times, `decimal` and `Guid`, and
+`Any` with `Contains`; a distance function without an index kind; the distance functions 0.3.1 did not support; and a
+search that asks for more than 10 records.
+
 ## Overview
 
 The Elasticsearch provider can be used to access and manage data in Elasticsearch. The provider has the following
@@ -54,14 +75,14 @@ characteristics.
 | Supported data property types         | All types that are supported by `System.Text.Json` (either built-in or by using a custom converter)                                                                                                              |
 | Supported vector property types       | <ul><li>`Embedding<float>`</li><li>`float[]`</li><li>`ICollection<float>`</li><li>`IEnumerable<float>`</li><li>`IList<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`ReadOnlyMemory<float>`</li></ul> |
 | Supported index types                 | <ul><li>HNSW (32, 8, or 4 bit or BBQ)</li><li>FLAT (32, 8, or 4 bit or BBQ)</li></ul>                                                                                                                            |
-| Supported distance functions          | <ul><li>CosineSimilarity</li><li>DotProductSimilarity</li><li>EuclideanDistance</li><li>MaxInnerProduct</li></ul>                                                                                                |
-| Supported filters                     | LINQ expressions with: <ul><li>Comparison</li><li>`Contains` on a collection</li><li>Equality and inequality</li><li>Logical AND, NOT and OR</li></ul> |
+| Supported distance functions          | <ul><li>CosineSimilarity</li><li>CosineDistance</li><li>DotProductSimilarity</li><li>NegativeDotProductSimilarity</li><li>EuclideanDistance</li><li>EuclideanSquaredDistance</li><li>MaxInnerProduct</li></ul> |
+| Supported filters                     | LINQ expressions with: <ul><li>Comparison</li><li>`Contains` on a collection</li><li>`Any` with `Contains` on a collection</li><li>Equality and inequality</li><li>Logical AND, NOT and OR</li></ul> |
 | Supports multiple vectors in a record | Yes                                                                                                                                                                                                              |
 | IsIndexed supported?                  | Yes                                                                                                                                                                                                              |
 | IsFullTextIndexed supported?          | Yes                                                                                                                                                                                                              |
 | StorageName supported?                | Only in the definition of a dynamic collection. A typed record uses `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                    |
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
-| ScoreThreshold supported?             | No                                                                                                                                                                                                               |
+| ScoreThreshold supported?             | In `SearchAsync`. `HybridSearchAsync` scores with reciprocal rank fusion and throws `NotSupportedException`.                                                                                                       |
 
 ## Getting Started
 
