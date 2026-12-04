@@ -45,6 +45,12 @@ internal sealed class ElasticsearchFilterTranslator :
             // Special handling for bool constant as the filter expression (r => r.Bool)
             { } when node.Type == typeof(bool) && TryBindProperty(node, out var property) => GenerateEqual(property.StorageName, value: true),
 
+            // r => true: every record.
+            ConstantExpression { Value: true } => new MatchAllQuery(),
+
+            // r => false, also from a captured false: no record.
+            ConstantExpression { Value: false } => new BoolQuery { MustNot = [new MatchAllQuery()] },
+
             MethodCallExpression methodCall => TranslateMethodCall(methodCall),
 
 #pragma warning disable CA1508
