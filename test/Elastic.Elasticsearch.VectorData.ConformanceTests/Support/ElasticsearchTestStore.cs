@@ -49,9 +49,6 @@ internal sealed class ElasticsearchTestStore : TestStore
     public override string AdjustCollectionName(string baseName) => baseName.ToLowerInvariant();
 #pragma warning restore CA1308
 
-    // The connector throws for a score threshold.
-    public override bool SupportsScoreThreshold => false;
-
     // Elasticsearch makes writes and deletes visible to searches at the next refresh: refresh the index first, or the wait can
     // count records that are deleted and miss records that are written.
     public override async Task WaitForDataAsync<TKey, TRecord>(

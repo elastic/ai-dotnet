@@ -406,7 +406,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
         Verify.NotNull(searchValue);
 
         options ??= DefaultVectorSearchOptions;
-        ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         if (options.IncludeVectors && _model.EmbeddingGenerationRequired)
         {
@@ -449,9 +448,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Map to date model.
 
         var similarity = await GetIndexSimilarityAsync(vectorProperty).ConfigureAwait(false);
-        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(
-            _mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors),
-            ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, similarity, x.Score)));
+        var mappedResults = hits
+            .Select(x => (Hit: x, Score: ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, similarity, x.Score)))
+            .Where(x => options.ScoreThreshold is not { } threshold || MeetsScoreThreshold(vectorProperty, x.Score, threshold))
+            .Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
         {
@@ -560,11 +560,24 @@ public class ElasticsearchCollection<TKey, TRecord> :
     // The candidates on each shard: twice the neighbors, at least 20, and no more than the 10,000 Elasticsearch takes.
     private static int GetNumCandidates(int top, int skip) => Math.Max(GetK(top, skip), Math.Min(10_000, Math.Max(20, 2 * GetK(top, skip))));
 
+    // A threshold keeps the records whose score is at least it for a similarity, and at most it for a distance. The hits come
+    // from the best, so the records it keeps are the best ones of the search.
+    private static bool MeetsScoreThreshold(VectorPropertyModel vectorProperty, double? score, double threshold)
+        => score is { } s && (vectorProperty.DistanceFunction switch
+        {
+            DistanceFunction.CosineDistance or DistanceFunction.EuclideanDistance or DistanceFunction.EuclideanSquaredDistance
+                or DistanceFunction.NegativeDotProductSimilarity => s <= threshold,
+            _ => s >= threshold
+        });
+
+    // A hybrid search scores with reciprocal rank fusion, not with the distance function: a threshold can't be compared with it.
     private static void ThrowIfScoreThresholdSet(double? scoreThreshold)
     {
         if (scoreThreshold is not null)
         {
-            throw new NotSupportedException("Score thresholds are not supported by the Elasticsearch VectorStore.");
+            throw new NotSupportedException(
+                "HybridSearchAsync does not support ScoreThreshold: Elasticsearch scores a hybrid search with reciprocal rank fusion, " +
+                "which follows the ranks of the results, not the value of the distance function. SearchAsync supports ScoreThreshold.");
         }
     }
 

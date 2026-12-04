@@ -39,6 +39,20 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(Enumerable.Range(6, 10).Select(i => $"r{i}"), results.Select(r => r.Record.Key));
     }
 
+    // A hybrid search scores with reciprocal rank fusion, which a threshold on the distance function cannot be compared with.
+    [Fact]
+    public async Task HybridSearchAsync_throws_NotSupportedException_for_a_score_threshold()
+    {
+        var collection = await CreateCollectionAsync(nameof(HybridSearchAsync_throws_NotSupportedException_for_a_score_threshold));
+        var hybrid = (IKeywordHybridSearchable<Record>)collection;
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 1, new() { ScoreThreshold = 0.5 }, Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("HybridSearchAsync", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("reciprocal rank fusion", exception.Message, StringComparison.Ordinal);
+    }
+
     // An index created with dot_product, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did for DotProductSimilarity: the
     // score follows the similarity of the index, not the one the connector would create.
     [Fact]
