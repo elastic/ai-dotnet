@@ -66,6 +66,27 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         Assert.Equal(2, client.Reads);
     }
 
+    // A search cancelled while the shared read of the mapping runs: the search stops at once; the read goes on for the others.
+    [Fact]
+    public async Task A_search_cancelled_during_the_read_of_the_mapping_stops_at_once()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_search_cancelled_during_the_read_of_the_mapping_stops_at_once));
+        var client = new SlowClient(ElasticsearchTestStore.Instance.Client, TimeSpan.FromSeconds(30));
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: cancellation.Token).ToListAsync(Cancellation).AsTask());
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"The search stopped after {watch.Elapsed}.");
+    }
+
     public sealed class Record
     {
         [VectorStoreKey]
@@ -73,6 +94,16 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
+    // Every read of the mapping takes a while before it answers.
+    private sealed class SlowClient(ElasticsearchClient client, TimeSpan delay) : MockableElasticsearchClient(client, ownsClient: false)
+    {
+        public override async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return await base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
+        }
     }
 
     // The first read of the mapping throws an exception that is not a transport exception, as a bug or a broken response can.

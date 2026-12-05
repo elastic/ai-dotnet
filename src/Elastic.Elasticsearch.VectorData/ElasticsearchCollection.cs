@@ -465,7 +465,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // The value of the distance function from the similarity of the index, or the Elasticsearch _score as 0.3.1 returned it.
         var similarity = _semanticKernelConnectorCompatibility
             ? default
-            : await GetIndexSimilarityAsync(vectorProperty).ConfigureAwait(false);
+            : await GetIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
         if (!_semanticKernelConnectorCompatibility)
         {
             ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(Name, vectorProperty, similarity);
@@ -556,16 +556,17 @@ public class ElasticsearchCollection<TKey, TRecord> :
     // The similarity the index has for a vector property, which sets how the _score of a hit follows from it: an index created
     // by an earlier version, or by hand, can have another one than the connector creates now. The read is shared by the searches of
     // the collection, so no search cancels it.
-    private async Task<DenseVectorSimilarity> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty)
+    private async Task<DenseVectorSimilarity> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
     {
         var read = _indexSimilarities ??= ReadIndexSimilaritiesAsync();
 
         IReadOnlyDictionary<string, DenseVectorSimilarity?> similarities;
         try
         {
-            similarities = await read.ConfigureAwait(false);
+            // The read goes on for the other searches when this one is cancelled.
+            similarities = await WaitAsync(read, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch when (!cancellationToken.IsCancellationRequested)
         {
             // The search fails, as it would if the search itself failed: a similarity guessed for an index that can have another one
             // gives wrong scores without a sign. The next search reads again, unless another search or EnsureCollectionExistsAsync
@@ -600,6 +601,25 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
     // The mapping could not be read for lack of privilege.
     private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> UnreadableSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
+
+    // Waits for a task until the token is cancelled: Task.WaitAsync, which netstandard2.0 lacks.
+    private static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken cancellationToken)
+    {
+#if NET
+        return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+#else
+        if (!cancellationToken.CanBeCanceled || task.IsCompleted)
+        {
+            return await task.ConfigureAwait(false);
+        }
+
+        var cancelled = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (cancellationToken.Register(() => cancelled.TrySetCanceled(cancellationToken)))
+        {
+            return await (await Task.WhenAny(task, cancelled.Task).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+#endif
+    }
 
     private async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> ReadIndexSimilaritiesAsync()
     {
