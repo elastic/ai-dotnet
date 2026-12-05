@@ -453,7 +453,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         var vectorProperty = _model.GetVectorPropertyOrSingle(options);
-        var generator = GetEmbeddingGenerator(searchValue, vectorProperty);
+        var searchVector = GetSearchVector(searchValue, vectorProperty);
 
         // Build filter queries.
 
@@ -470,13 +470,13 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // mapping is checked before the vector is generated and the search runs.
         var check = await CheckMappingAsync(vectorProperty, function, translator.DecimalProperties, fresh: false, cancellationToken).ConfigureAwait(false);
 
-        var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
+        var queryVector = await searchVector(cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
-            QueryVector = searchVector,
+            QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
             K = k,
             NumCandidates = numCandidates
@@ -532,7 +532,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         var vectorProperty = _model.GetVectorPropertyOrSingle<TRecord>(new() { VectorProperty = options.VectorProperty });
-        var generator = GetEmbeddingGenerator(searchValue, vectorProperty);
+        var searchVector = GetSearchVector(searchValue, vectorProperty);
         var textDataProperty = _model.GetFullTextDataPropertyOrSingle(options.AdditionalProperty);
 
         // Build filter queries.
@@ -545,13 +545,13 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Reciprocal rank fusion scores the hits, so only a decimal field needs the mapping.
         var check = await CheckMappingAsync(null, null, translator.DecimalProperties, fresh: false, cancellationToken).ConfigureAwait(false);
 
-        var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
+        var queryVector = await searchVector(cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
         var knn = new KnnRetriever(field: vectorProperty.StorageName, k: k, numCandidates: numCandidates)
         {
-            QueryVector = searchVector,
+            QueryVector = queryVector,
             Filter = filter is null ? null : [filter]
         };
 
@@ -946,45 +946,30 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
     }
 
-    // The embedding generator of the property for a search value that is not a vector, and null for a vector. A value that is neither
-    // throws here, before the search reads the mapping, generates the vector or searches.
-    private static IEmbeddingGenerator<TInput, Embedding<float>>? GetEmbeddingGenerator<TInput>(TInput searchValue, VectorPropertyModel vectorProperty)
+    // The search vector of a search value, from one look at its type: the value itself where it is a vector, or the vector that
+    // the embedding generator of the property makes from it, which usually calls a service. A value that is neither throws here,
+    // before the search reads the mapping, generates the vector or searches.
+    private static Func<CancellationToken, ValueTask<ICollection<float>>> GetSearchVector<TInput>(TInput searchValue, VectorPropertyModel vectorProperty)
         where TInput : notnull
         => searchValue switch
         {
-            IEnumerable<float> or ReadOnlyMemory<float> or Embedding<float> => null,
-            _ when vectorProperty.EmbeddingGenerator is IEmbeddingGenerator<TInput, Embedding<float>> generator => generator,
+            ICollection<float> collection => _ => new(collection),
+            IEnumerable<float> enumerable => _ => new([.. enumerable]),
+            ReadOnlyMemory<float> memory => _ => new(AsArray(memory)),
+            Embedding<float> embedding => _ => new(AsArray(embedding.Vector)),
+            _ when vectorProperty.EmbeddingGenerator is IEmbeddingGenerator<TInput, Embedding<float>> generator
+                => async cancellationToken => AsArray(await generator.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false)),
 
             _ => vectorProperty.EmbeddingGenerator is null
                 ? throw new NotSupportedException(VectorDataStrings.InvalidSearchInputAndNoEmbeddingGeneratorWasConfigured(searchValue.GetType(), ElasticsearchModelBuilder.SupportedVectorTypes))
                 : throw new InvalidOperationException(VectorDataStrings.IncompatibleEmbeddingGeneratorWasConfiguredForInputType(typeof(TInput), vectorProperty.EmbeddingGenerator.GetType()))
         };
 
-    // The search value as a vector, or the vector the generator from GetEmbeddingGenerator makes from it, which usually calls a service.
-    private static async ValueTask<ICollection<float>> GetSearchVectorAsync<TInput>(TInput searchValue, IEmbeddingGenerator<TInput, Embedding<float>>? generator, CancellationToken cancellationToken)
-        where TInput : notnull
-    {
-        if (searchValue is ICollection<float> collection)
-        {
-            return collection;
-        }
-
-        if (searchValue is IEnumerable<float> enumerable)
-        {
-            return [.. enumerable];
-        }
-
-        var memory = searchValue switch
-        {
-            ReadOnlyMemory<float> r => r,
-            Embedding<float> e => e.Vector,
-            _ => await generator!.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false)
-        };
-
-        return MemoryMarshal.TryGetArray(memory, out var segment) && segment.Count == segment.Array!.Length
-            ? segment.Array
+    // The vector as an array, without a copy where it fills its array.
+    private static float[] AsArray(ReadOnlyMemory<float> memory)
+        => MemoryMarshal.TryGetArray(memory, out var segment) && segment.Array is { } array && segment.Count == array.Length
+            ? array
             : memory.ToArray();
-    }
 
     /// <inheritdoc />
     public override object? GetService(Type serviceType, object? serviceKey = null)
