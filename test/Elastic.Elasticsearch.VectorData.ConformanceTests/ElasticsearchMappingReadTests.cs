@@ -450,6 +450,65 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         Assert.Equal(0, client.Reads);
     }
 
+    // A decimal property whose field the index lacks, or maps as float or long, as the dynamic mapping does for a number: a filter
+    // cannot compare it as a double, so GetAsync, SearchAsync and HybridSearchAsync throw before they search.
+    [Theory]
+    [InlineData("missing", null, "no field")]
+    [InlineData("float", "8.5", "float")]
+    [InlineData("long", "10", "long")]
+    public async Task A_decimal_field_that_is_not_a_double_throws_NotSupportedException(string field, string? price, string type)
+    {
+        var name = fixture.TestStore.AdjustCollectionName($"decimal_as_{field}");
+        await ElasticsearchRequests.CreateIndexAsync(Client, name, TextIndex);
+        if (price is not null)
+        {
+            await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", "{\"price\":" + price + "}");
+        }
+
+        var client = new CountingElasticsearchClient(Client);
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, name);
+        var operations = new Func<Task>[]
+        {
+            () => collection.GetAsync(r => r.Price > 5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask(),
+            () => collection.SearchAsync(Vector(4, 1, 0), top: 1, new() { Filter = r => r.Price > 5m }, Cancellation).ToListAsync(Cancellation).AsTask(),
+            () => collection.HybridSearchAsync(Vector(4, 1, 0), ["foo"], top: 1, new() { Filter = r => r.Price > 5m }, Cancellation).ToListAsync(Cancellation).AsTask(),
+        };
+
+        foreach (var operation in operations)
+        {
+            var exception = await Assert.ThrowsAsync<NotSupportedException>(operation);
+
+            Assert.Contains($"as {type} instead of double", exception.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, client.Searches);
+    }
+
+    // A comparison with null and an ordering on a decimal read no mapping: the first compares no value, and the second follows the
+    // index, as in 0.3.1.
+    [Fact]
+    public async Task A_comparison_with_null_and_an_ordering_read_no_mapping()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_comparison_with_null_and_an_ordering_read_no_mapping));
+        var client = new CountingElasticsearchClient(Client);
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, name);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await collection.UpsertAsync(
+        [
+            new TextRecord { Key = "ten", Text = "foo", Price = 10m, Vector = new float[] { 1, 0, 0, 0 } },
+            new TextRecord { Key = "two_digits", Text = "foo", Price = 8.50m, Discount = 1m, Vector = new float[] { 0, 1, 0, 0 } },
+        ], Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        var withoutDiscount = await collection.GetAsync(r => r.Discount == null, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var ordered = await collection.GetAsync(r => r.Text == "foo", top: 10, new() { OrderBy = o => o.Ascending(r => r.Price) }, Cancellation).ToListAsync(Cancellation);
+
+        Assert.Equal(["ten"], withoutDiscount.Select(r => r.Key));
+        Assert.Equal(["two_digits", "ten"], ordered.Select(r => r.Key));
+        Assert.Equal(0, client.Reads);
+    }
+
     // HybridSearchAsync scores by reciprocal rank fusion, so it reads the mapping only for a comparison on a decimal.
     [Fact]
     public async Task HybridSearchAsync_reads_the_mapping_for_a_decimal_only()
@@ -643,6 +702,9 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
         [VectorStoreData(IsIndexed = true)]
         public decimal Price { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public decimal? Discount { get; set; }
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }
