@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.Core.Search;
-using Elastic.Clients.Elasticsearch.Mapping;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
@@ -18,10 +17,10 @@ internal sealed class CountingElasticsearchClient(ElasticsearchClient client, bo
 
     public int Searches { get; private set; }
 
-    public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+    public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
     {
         Reads++;
-        return base.GetMappingPropertiesAsync(indexName, cancellationToken);
+        return base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 
     public override Task<IReadOnlyCollection<Hit<JsonObject>>> SearchAsync(

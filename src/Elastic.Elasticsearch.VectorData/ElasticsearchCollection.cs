@@ -10,12 +10,13 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
 using Elastic.Clients.Elasticsearch;
-using Elastic.Clients.Elasticsearch.Mapping;
+using Elastic.Clients.Elasticsearch.Core.Search;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Elastic.Transport;
 
@@ -62,12 +63,17 @@ public class ElasticsearchCollection<TKey, TRecord> :
     private readonly bool _semanticKernelConnectorCompatibility;
 
     /// <summary>
-    /// The fields of the index mapping, read at the first search or filter that needs them: an index created before can have
-    /// another similarity for a vector field, or another type for a decimal field. <see cref="EnsureCollectionExistsAsync"/> and
-    /// <see cref="EnsureCollectionDeletedAsync"/> forget it; an index that another process recreates with another mapping needs one
-    /// of them, or a new collection object.
+    /// The fields of the index mapping that the searches and the filters read, by full name: an index created before can have
+    /// another similarity for a vector field, or another type for a decimal field. A field stays only where every index of the read
+    /// has it. <see cref="EnsureCollectionExistsAsync"/> and <see cref="EnsureCollectionDeletedAsync"/> forget them; an index that
+    /// another process recreates with another mapping needs one of them, or a new collection object.
     /// </summary>
-    private Task<ElasticsearchIndexMapping>? _indexMapping;
+    private readonly Dictionary<string, ElasticsearchFieldMappings.Field> _fieldMappings = [];
+
+    /// <summary>How many times the collection forgot its field mappings: a read that started before saves nothing.</summary>
+    private int _fieldMappingsGeneration;
+
+    private readonly object _fieldMappingsLock = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ElasticsearchCollection{TKey,TRecord}" /> class.
@@ -179,28 +185,37 @@ public class ElasticsearchCollection<TKey, TRecord> :
     /// <inheritdoc />
     public override async Task EnsureCollectionExistsAsync(CancellationToken cancellationToken = default)
     {
-        // The next search or filter reads the mapping of the index again, also of an index another process recreated.
-        _indexMapping = null;
+        // The next search or filter reads the mapping of the index again, also of an index another process recreated: before the
+        // request and after it, since a search can read the mapping while the request runs.
+        ForgetFieldMappings();
 
-        // Don't even try to create if the collection already exists.
-        if (await CollectionExistsAsync(cancellationToken).ConfigureAwait(false))
+        try
         {
-            return;
+            // Don't even try to create if the collection already exists.
+            if (await CollectionExistsAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model, _semanticKernelConnectorCompatibility);
+
+            await RunOperationAsync(
+                "indices.create",
+                () => _elasticsearchClient.CreateIndexAsync(Name, propertyMappings, cancellationToken))
+                .ConfigureAwait(false);
         }
-
-        var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model, _semanticKernelConnectorCompatibility);
-
-        await RunOperationAsync(
-            "indices.create",
-            () => _elasticsearchClient.CreateIndexAsync(Name, propertyMappings, cancellationToken))
-            .ConfigureAwait(false);
+        finally
+        {
+            ForgetFieldMappings();
+        }
     }
 
     /// <inheritdoc />
     public override async Task EnsureCollectionDeletedAsync(CancellationToken cancellationToken = default)
     {
-        // Also when the index is already gone: another process can create it again with another mapping.
-        _indexMapping = null;
+        // Also when the index is already gone: another process can create it again with another mapping. Before the request and
+        // after it, since a search can read the mapping while the request runs.
+        ForgetFieldMappings();
 
         try
         {
@@ -212,6 +227,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 404 })
         {
             // Swallow "not found" exception.
+        }
+        finally
+        {
+            ForgetFieldMappings();
         }
     }
 
@@ -293,7 +312,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                 .ToList();
         }
 
-        await EnsureDecimalFieldsAsync(translator.DecimalProperties, cancellationToken).ConfigureAwait(false);
+        var check = await CheckMappingAsync(null, null, translator.DecimalProperties, fresh: false, cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
@@ -312,6 +331,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     top,
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
+
+        await EnsureHitsCoveredAsync(check, hits, null, null, translator.DecimalProperties, cancellationToken).ConfigureAwait(false);
 
         // Map results.
 
@@ -444,14 +465,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // A distance function Elasticsearch has no similarity for is an error of the model, which throws before any request.
         var function = _semanticKernelConnectorCompatibility ? null : ElasticsearchDistanceFunction.Get(vectorProperty);
 
-        await EnsureDecimalFieldsAsync(translator.DecimalProperties, cancellationToken).ConfigureAwait(false);
-
         // The value of the distance function comes from the similarity of the index, or is the Elasticsearch _score as 0.3.1 returned
-        // it. A similarity the function cannot score fails every search, so it is checked before the vector is generated and the
-        // search runs.
-        var scoring = function is null
-            ? HitScoring.ElasticsearchScore
-            : await GetHitScoringAsync(vectorProperty, function, cancellationToken).ConfigureAwait(false);
+        // it. A similarity the function cannot score, or a decimal field that does not compare numbers, fails every search, so the
+        // mapping is checked before the vector is generated and the search runs.
+        var check = await CheckMappingAsync(vectorProperty, function, translator.DecimalProperties, fresh: false, cancellationToken).ConfigureAwait(false);
 
         var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
 
@@ -481,11 +498,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
-        // Records from a search whose mapping had no field: the field came in between, with a similarity of its own.
-        if (scoring.LacksSimilarity && hits.Count > 0)
-        {
-            scoring = await GetHitScoringAsync(vectorProperty, scoring.Function, cancellationToken).ConfigureAwait(false);
-        }
+        var scoring = (await EnsureHitsCoveredAsync(check, hits, vectorProperty, function, translator.DecimalProperties, cancellationToken).ConfigureAwait(false)).Scoring;
 
         // Map to date model.
 
@@ -529,7 +542,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
         var k = GetK(top, options.Skip);
         var numCandidates = GetNumCandidates(top, options.Skip);
 
-        await EnsureDecimalFieldsAsync(translator.DecimalProperties, cancellationToken).ConfigureAwait(false);
+        // Reciprocal rank fusion scores the hits, so only a decimal field needs the mapping.
+        var check = await CheckMappingAsync(null, null, translator.DecimalProperties, fresh: false, cancellationToken).ConfigureAwait(false);
 
         var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
 
@@ -567,6 +581,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
+        await EnsureHitsCoveredAsync(check, hits, null, null, translator.DecimalProperties, cancellationToken).ConfigureAwait(false);
+
         // Map to date model.
 
         var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Id, x.Source!), options.IncludeVectors), x.Score));
@@ -577,81 +593,226 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
     }
 
-    // The value of the distance function of the vector property for the hits of a search, from the similarity of the index, checked
-    // against the function. A mapping without the field gives no similarity.
-    private async Task<HitScoring> GetHitScoringAsync(VectorPropertyModel vectorProperty, ElasticsearchDistanceFunction function, CancellationToken cancellationToken)
-    {
-        var similarity = await GetIndexSimilarityAsync(vectorProperty, function, cancellationToken).ConfigureAwait(false);
+    // The name of the read of the field mappings, as Elasticsearch names the API.
+    private const string GetFieldMappingOperation = "indices.get_field_mapping";
 
-        if (similarity is { } indexSimilarity)
-        {
-            function.EnsureScores(Name, vectorProperty, indexSimilarity);
-        }
+    // The types of field a search and a filter take from the mapping.
+    private const string DenseVectorType = "dense_vector";
+    private const string DoubleType = "double";
 
-        return new HitScoring(function, similarity);
-    }
-
-    // The similarity the index has for a vector property, which sets how the _score of a hit follows from it: an index created
-    // by an earlier version, or by hand, can have another one than the connector creates now. Null where the mapping has no field
-    // for the property.
-    private async Task<DenseVectorSimilarity?> GetIndexSimilarityAsync(
-        VectorPropertyModel vectorProperty,
-        ElasticsearchDistanceFunction function,
+    // Reads what a search or a filter needs of the mapping, and checks it before the request: a decimal property must be a double
+    // field, which compares numbers, and the distance function must score the similarity of the vector field.
+    private async Task<MappingCheck> CheckMappingAsync(
+        VectorPropertyModel? vectorProperty,
+        ElasticsearchDistanceFunction? function,
+        IReadOnlyCollection<PropertyModel> decimalProperties,
+        bool fresh,
         CancellationToken cancellationToken)
     {
-        var (mapping, read) = await GetIndexMappingAsync(cancellationToken).ConfigureAwait(false);
-
-        // DotProductSimilarity is the one function whose similarity changed between versions: without the mapping the score
-        // cannot be told right from wrong.
-        if (!mapping.IsReadable && vectorProperty.DistanceFunction == DistanceFunction.DotProductSimilarity)
+        var names = decimalProperties.Select(property => property.StorageName).ToList();
+        if (function is not null)
         {
-            // Read the mapping again at the next search, which the privilege may allow by then.
-            ForgetIndexMapping(read);
+            names.Add(vectorProperty!.StorageName);
+        }
 
+        if (names.Count == 0)
+        {
+            return MappingCheck.None;
+        }
+
+        var (mappings, generation) = await GetFieldMappingsAsync(names, fresh, cancellationToken).ConfigureAwait(false);
+
+        var decimalIndices = EnsureDecimalFields(mappings, decimalProperties);
+        var scoring = function is null ? HitScoring.ElasticsearchScore : GetHitScoring(mappings, vectorProperty!, function);
+
+        return new MappingCheck(scoring, decimalIndices, generation);
+    }
+
+    // The hits come from the indices the read covered, unless something changed in between: the vector field came, from the dynamic
+    // mapping or by hand; an index came into the alias; or EnsureCollectionExistsAsync or EnsureCollectionDeletedAsync ran. Then the
+    // mapping is read again, and every hit must come from an index that read covers, or the search throws.
+    private async Task<MappingCheck> EnsureHitsCoveredAsync(
+        MappingCheck check,
+        IReadOnlyCollection<Hit<JsonObject>> hits,
+        VectorPropertyModel? vectorProperty,
+        ElasticsearchDistanceFunction? function,
+        IReadOnlyCollection<PropertyModel> decimalProperties,
+        CancellationToken cancellationToken)
+    {
+        if (check == MappingCheck.None
+            || hits.Count == 0
+            || (check.Generation == Volatile.Read(ref _fieldMappingsGeneration) && hits.All(hit => check.Covers(hit.Index))))
+        {
+            return check;
+        }
+
+        check = await CheckMappingAsync(vectorProperty, function, decimalProperties, fresh: true, cancellationToken).ConfigureAwait(false);
+
+        if (hits.FirstOrDefault(hit => !check.Covers(hit.Index)) is { } uncovered)
+        {
+            throw new InvalidOperationException(
+                $"The search on '{Name}' found records in the index '{uncovered.Index}', whose mapping has no " +
+                (check.Scoring.Covers(uncovered.Index)
+                    ? "double field for the decimal properties of the filter"
+                    : $"vector field '{vectorProperty!.StorageName}', so the similarity that scores them is unknown") +
+                ". The mapping changed while the search ran; search again.");
+        }
+
+        return check;
+    }
+
+    // The mappings of the fields, from those the collection kept and from one read of the others; a fresh read takes none it kept.
+    // Each caller reads with its own token, so a cancelled caller stops its own read only, and a read that fails saves nothing.
+    private async Task<(ElasticsearchFieldMappings Mappings, int Generation)> GetFieldMappingsAsync(
+        IReadOnlyCollection<string> names,
+        bool fresh,
+        CancellationToken cancellationToken)
+    {
+        int generation;
+        var kept = new List<ElasticsearchFieldMappings.Field>();
+        lock (_fieldMappingsLock)
+        {
+            generation = _fieldMappingsGeneration;
+            if (!fresh)
+            {
+                foreach (var name in names)
+                {
+                    if (_fieldMappings.TryGetValue(name, out var field) && !kept.Contains(field))
+                    {
+                        kept.Add(field);
+                    }
+                }
+            }
+        }
+
+        var unread = names.Distinct(StringComparer.Ordinal).Where(name => kept.TrueForAll(field => field.Name != name)).ToList();
+        if (unread.Count == 0)
+        {
+            return (ElasticsearchFieldMappings.From(kept), generation);
+        }
+
+        var read = await ReadFieldMappingsAsync(unread, cancellationToken).ConfigureAwait(false);
+        if (!read.IsReadable)
+        {
+            return (read, generation);
+        }
+
+        lock (_fieldMappingsLock)
+        {
+            // A read that EnsureCollectionExistsAsync or EnsureCollectionDeletedAsync overtook can have read the index before it changed.
+            if (_fieldMappingsGeneration == generation)
+            {
+                foreach (var field in read.Fields.Where(field => field.IsComplete))
+                {
+                    _fieldMappings[field.Name] = field;
+                }
+            }
+        }
+
+        return (ElasticsearchFieldMappings.From(kept.Concat(read.Fields)), generation);
+    }
+
+    // The next search or filter reads the mappings again, and a read that is running saves nothing.
+    private void ForgetFieldMappings()
+    {
+        lock (_fieldMappingsLock)
+        {
+            _fieldMappingsGeneration++;
+            _fieldMappings.Clear();
+        }
+    }
+
+    // Reads the mappings of the fields in the indices the name of the collection resolves to.
+    private async Task<ElasticsearchFieldMappings> ReadFieldMappingsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken)
+    {
+        string json;
+        try
+        {
+            json = await RunOperationAsync(
+                    GetFieldMappingOperation,
+                    () => _elasticsearchClient.GetFieldMappingsAsync(Name, names, cancellationToken))
+                .ConfigureAwait(false);
+        }
+        catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 401 or 403 })
+        {
+            // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping.
+            return ElasticsearchFieldMappings.Unreadable;
+        }
+        catch (VectorStoreException e) when (cancellationToken.IsCancellationRequested)
+        {
+            // The transport reports a cancelled request as a failed one.
+            throw new OperationCanceledException($"The read of the field mappings of '{Name}' was cancelled.", e, cancellationToken);
+        }
+
+        try
+        {
+            return ElasticsearchFieldMappings.Parse(json, names);
+        }
+        catch (JsonException e)
+        {
+            throw new VectorStoreException($"The response to the read of the field mappings of '{Name}' is not the JSON Elasticsearch returns.", e)
+            {
+                VectorStoreSystemName = _collectionMetadata.VectorStoreSystemName,
+                VectorStoreName = _collectionMetadata.VectorStoreName,
+                CollectionName = _collectionMetadata.CollectionName,
+                OperationName = GetFieldMappingOperation
+            };
+        }
+    }
+
+    // How the hits of a search on the vector property score: by the value of the distance function, from the similarity the indices
+    // of the read have for the field. An index created by an earlier version, or by hand, can have another similarity than the
+    // connector creates now.
+    private HitScoring GetHitScoring(ElasticsearchFieldMappings mappings, VectorPropertyModel vectorProperty, ElasticsearchDistanceFunction function)
+    {
+        // Without the mapping no distance function can check the similarity of the index, and a score could be wrong without a
+        // sign: an index of 0.3.1 has dot_product for DotProductSimilarity, and an index created by hand can have any similarity.
+        if (!mappings.IsReadable)
+        {
             throw new InvalidOperationException(
                 $"The client cannot read the mapping of the index '{Name}', which needs the privilege view_index_metadata, so the " +
-                $"similarity of '{vectorProperty.StorageName}' is unknown. For DotProductSimilarity the similarity decides the score: an " +
-                "index created by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 has dot_product, and an index created by this " +
-                "version has max_inner_product, which would score right but cannot be checked. Grant view_index_metadata on the index, " +
-                "or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score, as 0.3.1 returned it.");
+                $"similarity of '{vectorProperty.StorageName}' is unknown, and so is the score of its distance function: an index " +
+                "created by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, or by hand, can have another similarity than the " +
+                "one this version creates. Grant view_index_metadata on the index, or set SemanticKernelConnectorCompatibility to " +
+                "get the Elasticsearch _score, as 0.3.1 returned it.");
         }
 
-        // Elasticsearch takes cosine where the mapping sets no similarity.
-        if (mapping.GetField(vectorProperty.StorageName) is DenseVectorProperty denseVector)
+        // The indices whose field is a vector: a kNN search finds nothing in an index without the field, and fails on a field of
+        // another type. Elasticsearch takes cosine where the mapping sets no similarity.
+        var vectors = mappings.GetField(vectorProperty.StorageName).Definitions.Where(definition => definition.Value.Type == DenseVectorType).ToList();
+        var similarities = vectors.GroupBy(definition => definition.Value.Similarity ?? "cosine", StringComparer.Ordinal).ToList();
+
+        if (similarities.Count > 1)
         {
-            return denseVector.Similarity ?? DenseVectorSimilarity.Cosine;
+            var found = string.Join(", ", similarities.Select(similarity => $"'{similarity.Key}' in {string.Join(", ", similarity.Select(definition => $"'{definition.Key}'"))}"));
+            throw new InvalidOperationException(
+                $"The indices of '{Name}' have different similarities for '{vectorProperty.StorageName}', {found}, so the distance function " +
+                $"of '{vectorProperty.ModelName}' cannot score all their hits. Search each index on its own, or set " +
+                "SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
         }
 
-        // Without the privilege, the similarity the connector creates for the function, as for an index the connector created.
-        if (!mapping.IsReadable)
+        if (similarities.Count == 1)
         {
-            return function.Similarity;
+            function.EnsureScores(vectors[0].Key, vectorProperty, similarities[0].Key);
         }
 
-        // A mapping without the field, as an index has before its first document when nothing else created the field: the search
-        // finds nothing, and the field can come later with another similarity, from the dynamic mapping or by hand. Read the
-        // mapping again at the next search.
-        ForgetIndexMapping(read);
-        return null;
+        // Without a vector field the search finds nothing, unless the field comes in between.
+        return new HitScoring(function, similarities.Count == 1 ? similarities[0].Key : null, vectors.Select(definition => definition.Key).ToArray());
     }
 
     // A filter compares a decimal as a number, which takes the double field an index created by this version has. An index created
     // by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 has a keyword field, which compares text: 8.5 does not find 8.50, and 10
-    // is less than 9.5. Only the mapping tells the two apart.
-    private async Task EnsureDecimalFieldsAsync(IReadOnlyCollection<PropertyModel> decimalProperties, CancellationToken cancellationToken)
+    // is less than 9.5. Only the mapping tells the two apart. Gives the indices whose hits the filter compared as numbers, or null
+    // where it compares no decimal.
+    private IReadOnlyCollection<string>? EnsureDecimalFields(ElasticsearchFieldMappings mappings, IReadOnlyCollection<PropertyModel> decimalProperties)
     {
         if (decimalProperties.Count == 0)
         {
-            return;
+            return null;
         }
 
-        var (mapping, read) = await GetIndexMappingAsync(cancellationToken).ConfigureAwait(false);
-
-        if (!mapping.IsReadable)
+        if (!mappings.IsReadable)
         {
-            // Read the mapping again at the next filter, which the privilege may allow by then.
-            ForgetIndexMapping(read);
-
             throw new NotSupportedException(
                 $"The client cannot read the mapping of the index '{Name}', which needs the privilege view_index_metadata, so a filter " +
                 $"cannot compare the decimal property '{decimalProperties.First().ModelName}': an index created by this version maps a " +
@@ -659,88 +820,31 @@ public class ElasticsearchCollection<TKey, TRecord> :
                 "0.3.1 as keyword, which compares text. Grant view_index_metadata on the index.");
         }
 
+        IReadOnlyCollection<string>? indices = null;
         foreach (var property in decimalProperties)
         {
-            var field = mapping.GetField(property.StorageName);
-            if (field is DoubleNumberProperty)
+            var field = mappings.GetField(property.StorageName);
+
+            // A field that an index lacks can come later, from the dynamic mapping or by hand, as another type.
+            var missing = field.Definitions.Count == 0 ? Name : field.MissingIn.FirstOrDefault();
+            var other = field.Definitions.FirstOrDefault(definition => definition.Value.Type != DoubleType);
+            if (missing is not null || other.Value is not null)
             {
-                continue;
+                throw new NotSupportedException(
+                    $"The index '{missing ?? other.Key}' maps the decimal property '{property.ModelName}' as {(missing is null ? other.Value!.Type ?? "no type" : "no field")} " +
+                    "instead of double, so a filter cannot compare it as a number. An index created by " +
+                    "Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 maps a decimal as keyword, which compares text: 8.5 does not " +
+                    "find 8.50, and 10 is less than 9.5.");
             }
 
-            // The field can come later, from the dynamic mapping or by hand.
-            if (field is null)
-            {
-                ForgetIndexMapping(read);
-            }
-
-            throw new NotSupportedException(
-                $"The index '{Name}' maps the decimal property '{property.ModelName}' as {field?.Type ?? "no field"} instead of double, " +
-                "so a filter cannot compare it as a number. An index created by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 " +
-                "maps a decimal as keyword, which compares text: 8.5 does not find 8.50, and 10 is less than 9.5.");
+            indices = indices is null ? field.Definitions.Keys.ToArray() : indices.Intersect(field.Definitions.Keys, StringComparer.Ordinal).ToArray();
         }
+
+        return indices;
     }
-
-    // The mapping of the index, read once for the searches and the filters of the collection. The read is shared, so no caller
-    // cancels it: a cancelled caller stops waiting, and the read goes on for the others.
-    private async Task<(ElasticsearchIndexMapping Mapping, Task<ElasticsearchIndexMapping> Read)> GetIndexMappingAsync(CancellationToken cancellationToken)
-    {
-        var read = _indexMapping ??= ReadIndexMappingAsync();
-
-        try
-        {
-            return (await WaitAsync(read, cancellationToken).ConfigureAwait(false), read);
-        }
-        catch when (!cancellationToken.IsCancellationRequested)
-        {
-            // The caller fails, as it would if its request failed: a similarity or a type guessed for an index that can have another
-            // one gives wrong results without a sign. The next caller reads again.
-            ForgetIndexMapping(read);
-            throw;
-        }
-    }
-
-    // The next caller reads the mapping again, unless another caller or EnsureCollectionExistsAsync already replaced the read.
-    private void ForgetIndexMapping(Task<ElasticsearchIndexMapping> read)
-        => _ = Interlocked.CompareExchange(ref _indexMapping, null, read);
 
     // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.
     private const int MaxCandidates = 10_000;
-
-    // Waits for a task until the token is cancelled: Task.WaitAsync, which netstandard2.0 lacks.
-    private static async Task<T> WaitAsync<T>(Task<T> task, CancellationToken cancellationToken)
-    {
-#if NET
-        return await task.WaitAsync(cancellationToken).ConfigureAwait(false);
-#else
-        if (!cancellationToken.CanBeCanceled || task.IsCompleted)
-        {
-            return await task.ConfigureAwait(false);
-        }
-
-        var cancelled = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using (cancellationToken.Register(() => cancelled.TrySetCanceled(cancellationToken)))
-        {
-            return await (await Task.WhenAny(task, cancelled.Task).ConfigureAwait(false)).ConfigureAwait(false);
-        }
-#endif
-    }
-
-    private async Task<ElasticsearchIndexMapping> ReadIndexMappingAsync()
-    {
-        try
-        {
-            return new ElasticsearchIndexMapping(await RunOperationAsync(
-                    "indices.get_mapping",
-                    () => _elasticsearchClient.GetMappingPropertiesAsync(Name, CancellationToken.None))
-                .ConfigureAwait(false));
-        }
-        catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 401 or 403 })
-        {
-            // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping: the collection
-            // scores by the distance function of the property, as for an index the connector created.
-            return ElasticsearchIndexMapping.Unreadable;
-        }
-    }
 
     // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
     private static int GetK(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
@@ -763,27 +867,42 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
     // How a search scores its hits: with the value of the distance function, from the similarity of the index, or with the
     // Elasticsearch _score, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, with SemanticKernelConnectorCompatibility.
-    private sealed class HitScoring(ElasticsearchDistanceFunction? function, DenseVectorSimilarity? similarity)
+    private sealed class HitScoring(ElasticsearchDistanceFunction? function, string? similarity, IReadOnlyCollection<string>? indices)
     {
         // The Elasticsearch _score.
-        public static HitScoring ElasticsearchScore { get; } = new(null, null);
+        public static HitScoring ElasticsearchScore { get; } = new(null, null, null);
 
         // The distance function, or null for the Elasticsearch _score.
         public ElasticsearchDistanceFunction? Function { get; } = function;
 
-        private DenseVectorSimilarity? Similarity { get; } = similarity;
-
-        // A mapping without the field gives no similarity; a search on it finds no record, unless the field came in between.
-        [MemberNotNullWhen(true, nameof(Function))]
-        public bool LacksSimilarity => Function is not null && Similarity is null;
+        // Whether the hits of the index score by the similarity: the read found the vector field in the index. Every index for the
+        // Elasticsearch _score, and for a mapping the client cannot read.
+        public bool Covers(string index) => indices is null || indices.Contains(index, StringComparer.Ordinal);
 
         public double? Score(double? score)
-            => Function is null ? score : Function.Score(Similarity ?? Function.Similarity, score);
+            => Function is null ? score : Function.Score(similarity!, score);
 
         // A threshold keeps the records whose score is at least it for a similarity or the Elasticsearch _score, and at most it for a
         // distance. The hits come from the best, so the records it keeps are the best ones of the search.
         public bool MeetsThreshold(double? score, double threshold)
             => score is { } s && (Function?.MeetsThreshold(s, threshold) ?? (s >= threshold));
+    }
+
+    // What a search or a filter took from the mapping before the request: how the hits score, and the indices whose decimal fields the
+    // filter compares as numbers, from the read of one generation of the field mappings.
+    private sealed class MappingCheck(HitScoring scoring, IReadOnlyCollection<string>? decimalIndices, int generation)
+    {
+        // Nothing to read: the filter compares no decimal, and the hits keep the Elasticsearch _score.
+        public static MappingCheck None { get; } = new(HitScoring.ElasticsearchScore, null, 0);
+
+        public HitScoring Scoring { get; } = scoring;
+
+        public int Generation { get; } = generation;
+
+        // Whether the read covered the index of a hit: the index has the decimal fields as double, and its vector field has the
+        // similarity the hits score by.
+        public bool Covers(string index)
+            => (decimalIndices is null || decimalIndices.Contains(index, StringComparer.Ordinal)) && Scoring.Covers(index);
     }
 
     // A hybrid search scores with reciprocal rank fusion, not with the distance function: a threshold can't be compared with it.

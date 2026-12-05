@@ -112,43 +112,45 @@ internal class MockableElasticsearchClient :
     }
 
     /// <summary>
-    ///     Get the top-level fields in the mapping of an index.
+    ///     Gets the mappings of fields in the indices that a name resolves to, as the JSON of the response.
     /// </summary>
-    /// <param name="indexName">The name of the index.</param>
+    /// <param name="indexName">The name of an index, an alias or a pattern.</param>
+    /// <param name="fieldNames">The full names of the fields.</param>
     /// <param name="cancellationToken">
     ///     The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None" />.
     /// </param>
-    /// <returns>The mapping of each top-level field, by field name.</returns>
-    public virtual async Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(
-        IndexName indexName,
+    /// <returns>
+    ///     The JSON of the response: for each index, the mapping of each field the index has, by full name. The mapping types of
+    ///     the client do not read it, since they throw for a type or a value that the client does not know.
+    /// </returns>
+    public virtual async Task<string> GetFieldMappingsAsync(
+        string indexName,
+        IEnumerable<string> fieldNames,
         CancellationToken cancellationToken = default)
     {
         Verify.NotNull(indexName);
+        Verify.NotNull(fieldNames);
 
-        var response = await ElasticsearchClient.Indices
-            .GetMappingAsync(
-                new GetMappingRequest(indexName)
-                {
-                    RequestConfiguration = CustomUserAgentRequestConfiguration
-                },
+        // Elasticsearch splits the names at every comma, also an encoded one, so a wildcard stands for a comma in a name, and the
+        // caller takes the field by its full name.
+        var fields = string.Join(",", fieldNames.Select(name => Uri.EscapeDataString(name.Replace(',', '*'))));
+
+        var response = await ElasticsearchClient.Transport
+            .RequestAsync<StringResponse>(
+                HttpMethod.GET,
+                $"/{Uri.EscapeDataString(indexName)}/_mapping/field/{fields}",
+                null,
+                CustomUserAgentRequestConfiguration,
                 cancellationToken)
             .ConfigureAwait(false);
 
-        ThrowOnError(response);
-
-        var properties = new Dictionary<string, IProperty>();
-        foreach (var index in response.Mappings.Values)
+        // The transport takes a 404 for a success here: an index that does not exist fails, as the typed requests do.
+        if (response.ApiCallDetails.HttpStatusCode is not (>= 200 and < 300))
         {
-            foreach (var property in index.Mappings.Properties ?? [])
-            {
-                if (property.Key.Name is { } name)
-                {
-                    properties[name] = property.Value;
-                }
-            }
+            throw new TransportException(PipelineFailure.Unexpected, $"Failed to execute request:\n{response.ApiCallDetails}", response);
         }
 
-        return properties;
+        return response.Body;
     }
 
     /// <summary>

@@ -20,8 +20,18 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task SearchAsync_with_a_read_only_key_scores_by_the_distance_function_of_the_property()
+    // Without the mapping, no distance function can check the similarity of the index, so a score could be wrong without a sign:
+    // every search throws before it generates the vector or searches, and names the privilege and the option. The collection keeps
+    // nothing, so each search reads again.
+    [Theory]
+    [InlineData(DistanceFunction.CosineSimilarity)]
+    [InlineData(DistanceFunction.CosineDistance)]
+    [InlineData(DistanceFunction.DotProductSimilarity)]
+    [InlineData(DistanceFunction.NegativeDotProductSimilarity)]
+    [InlineData("max_inner_product")]
+    [InlineData(DistanceFunction.EuclideanDistance)]
+    [InlineData(DistanceFunction.EuclideanSquaredDistance)]
+    public async Task SearchAsync_with_a_read_only_key_throws_InvalidOperationException_for_every_distance_function(string distanceFunction)
     {
         const string name = "read_only_key";
 
@@ -31,23 +41,37 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
             var collection = store.GetCollection<string, Record>(name);
             await collection.EnsureCollectionDeletedAsync(Cancellation);
             await collection.EnsureCollectionExistsAsync(Cancellation);
-            await collection.UpsertAsync(
-            [
-                new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } },
-                new Record { Key = "orthogonal", Vector = new float[] { 0, 1, 0, 0 } },
-            ], Cancellation);
+            await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
             await elasticsearch.RequestAsync(Transport.HttpMethod.POST, $"/{name}/_refresh");
         }
 
-        // The search, with a key that has the privilege read on the index only.
+        // The searches, with a key that has the privilege read on the index only.
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
-        using var readOnlyStore = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
-        var readOnly = readOnlyStore.GetCollection<string, Record>(name);
+        var client = new CountingElasticsearchClient(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
+        var generator = new CountingEmbeddingGenerator();
+        using var readOnly = new ElasticsearchDynamicCollection(() => client, name, new()
+        {
+            EmbeddingGenerator = generator,
+            Definition = new()
+            {
+                Properties =
+                [
+                    new VectorStoreKeyProperty("Key", typeof(string)),
+                    new VectorStoreVectorProperty("Vector", typeof(string), 4) { DistanceFunction = distanceFunction, IndexKind = IndexKind.Flat }
+                ]
+            }
+        });
 
-        var results = await readOnly.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        for (var search = 0; search < 2; search++)
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => readOnly.SearchAsync("[1, 0, 0, 0]", top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        Assert.Equal(["same", "orthogonal"], results.Select(r => r.Record.Key));
-        Assert.Equal([1d, 0d], results.Select(r => Math.Round(r.Score!.Value, 2)));
+            Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("SemanticKernelConnectorCompatibility", exception.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal((2, 0, 0), (client.Reads, client.Searches, generator.Calls));
     }
 
     // DotProductSimilarity: an index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 has dot_product, one of this connector

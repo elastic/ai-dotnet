@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Clients.Elasticsearch;
-using Elastic.Clients.Elasticsearch.Mapping;
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 using Elastic.Transport;
 
@@ -13,11 +12,12 @@ using Xunit;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
 
-// A read of the mapping that fails once with an exception that is not a transport exception: the next search reads it again.
+// The read of the mapping when it fails, when its search is cancelled, and when the vector field comes during the search.
 public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
+    // A read of the mapping that fails once with an exception that is not a transport exception: the next search reads it again.
     [Fact]
     public async Task A_failed_read_of_the_mapping_is_read_again()
     {
@@ -61,7 +61,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         Assert.Equal(2, client.Reads);
     }
 
-    // A search cancelled while the shared read of the mapping runs: the search stops at once; the read goes on for the others.
+    // A search cancelled while its read of the mapping runs: the search stops at once, and its read with it.
     [Fact]
     public async Task A_search_cancelled_during_the_read_of_the_mapping_stops_at_once()
     {
@@ -134,10 +134,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     // Every read of the mapping takes a while before it answers.
     private sealed class SlowClient(ElasticsearchClient client, TimeSpan delay) : MockableElasticsearchClient(client, ownsClient: false)
     {
-        public override async Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override async Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
         {
             await Task.Delay(delay, cancellationToken);
-            return await base.GetMappingPropertiesAsync(indexName, cancellationToken);
+            return await base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
         }
     }
 
@@ -146,10 +146,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         public int Reads { get; private set; }
 
-        public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
             => ++Reads == 1
-                ? Task.FromResult<IReadOnlyDictionary<string, IProperty>>(new Dictionary<string, IProperty>())
-                : base.GetMappingPropertiesAsync(indexName, cancellationToken);
+                ? Task.FromResult(ElasticsearchRequests.FieldMappingsWithoutFields(indexName))
+                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 
     // The first read of the mapping throws an exception that is not a transport exception, as a bug or a broken response can.
@@ -157,9 +157,9 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         public int Reads { get; private set; }
 
-        public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
             => ++Reads == 1
                 ? throw exception
-                : base.GetMappingPropertiesAsync(indexName, cancellationToken);
+                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 }

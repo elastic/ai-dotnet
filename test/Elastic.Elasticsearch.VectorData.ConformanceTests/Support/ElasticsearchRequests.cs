@@ -42,4 +42,8 @@ internal static class ElasticsearchRequests
 
     public static Task<string> GetMappingAsync(ElasticsearchClient client, string index)
         => SendAsync(client, Transport.HttpMethod.GET, $"/{index}/_mapping");
+
+    // The response of a read of field mappings in an index that has none of the fields, as before the first document.
+    public static string FieldMappingsWithoutFields(string index)
+        => /*lang=json,strict*/ $$$$"""{"{{{{index}}}}":{"mappings":{}}}""";
 }

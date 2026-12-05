@@ -47,9 +47,10 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 - The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
   `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
   for `EuclideanDistance` an exact match scores 0 instead of 1. To score, a search reads the similarity of the field
-  from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`.
-  A key without the privilege `view_index_metadata` cannot read the mapping: with `DotProductSimilarity`, whose
-  similarity changed between the versions, every search then throws `InvalidOperationException`.
+  from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`, and
+  so do the indices of an alias or a pattern with different similarities. A key without the privilege
+  `view_index_metadata` cannot read the mapping, so every search then throws `InvalidOperationException`, which names
+  the privilege and `SemanticKernelConnectorCompatibility`.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
   instead of a `string`. A document id that is not a value of that type throws `VectorStoreException`.
 - An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
@@ -64,6 +65,10 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   equal in a filter. An existing index keeps its mapping: a filter that compares a `decimal` reads the mapping, and
   throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, or where the key
   cannot read the mapping, which needs the privilege `view_index_metadata`.
+
+A collection reads only the fields of the mapping that a search or a filter needs, and keeps them where every index of
+its name has them. `EnsureCollectionExistsAsync` and `EnsureCollectionDeletedAsync` read them again, and so does a new
+collection object: an index that another process recreates with another mapping needs one of the three.
 
 To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
 `SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or `ElasticsearchCollectionOptions`.

@@ -18,23 +18,27 @@ namespace Elastic.Elasticsearch.VectorData;
 /// </summary>
 internal sealed class ElasticsearchDistanceFunction
 {
+    // The names Elasticsearch gives the similarities in a mapping.
+    private const string Cosine = "cosine";
+    private const string DotProduct = "dot_product";
+    private const string L2Norm = "l2_norm";
     private const string MaxInnerProduct = "max_inner_product";
 
     // The cosine functions take the similarities whose vectors are unit-length; the dot product functions take dot_product
     // and max_inner_product; the Euclidean functions take l2_norm.
-    private static readonly DenseVectorSimilarity[] CosineSimilarities = [DenseVectorSimilarity.Cosine, DenseVectorSimilarity.DotProduct];
-    private static readonly DenseVectorSimilarity[] DotProductSimilarities = [DenseVectorSimilarity.DotProduct, DenseVectorSimilarity.MaxInnerProduct];
-    private static readonly DenseVectorSimilarity[] EuclideanSimilarities = [DenseVectorSimilarity.L2Norm];
+    private static readonly string[] CosineSimilarities = [Cosine, DotProduct];
+    private static readonly string[] DotProductSimilarities = [DotProduct, MaxInnerProduct];
+    private static readonly string[] EuclideanSimilarities = [L2Norm];
 
     private readonly string _name;
-    private readonly DenseVectorSimilarity[] _scoredSimilarities;
+    private readonly string[] _scoredSimilarities;
     private readonly Func<double, double> _fromSimilarityValue;
     private readonly bool _lowerIsBetter;
 
     private ElasticsearchDistanceFunction(
         string name,
         DenseVectorSimilarity similarity,
-        DenseVectorSimilarity[] scoredSimilarities,
+        string[] scoredSimilarities,
         Func<double, double> fromSimilarityValue,
         bool lowerIsBetter)
     {
@@ -98,17 +102,17 @@ internal sealed class ElasticsearchDistanceFunction
     /// </summary>
     /// <param name="indexName">The name of the index.</param>
     /// <param name="vectorProperty">The vector property the search runs on.</param>
-    /// <param name="similarity">The similarity of the field in the index.</param>
+    /// <param name="similarity">The name of the similarity of the field in the index, which can be one the connector does not know.</param>
     /// <exception cref="InvalidOperationException">Thrown if the function cannot score the similarity.</exception>
-    public void EnsureScores(string indexName, VectorPropertyModel vectorProperty, DenseVectorSimilarity similarity)
+    public void EnsureScores(string indexName, VectorPropertyModel vectorProperty, string similarity)
     {
-        if (_scoredSimilarities.Contains(similarity))
+        if (_scoredSimilarities.Contains(similarity, StringComparer.Ordinal))
         {
             return;
         }
 
         throw new InvalidOperationException(
-            $"The index '{indexName}' has the similarity '{GetName(similarity)}' for '{vectorProperty.StorageName}', which the distance function " +
+            $"The index '{indexName}' has the similarity '{similarity}' for '{vectorProperty.StorageName}', which the distance function " +
             $"'{_name}' of '{vectorProperty.ModelName}' cannot score. Set a distance function " +
             "that scores the similarity, or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
     }
@@ -117,10 +121,10 @@ internal sealed class ElasticsearchDistanceFunction
     /// Gets the value of the function for a hit, from the Elasticsearch <c>_score</c>, which Elasticsearch derives from the
     /// similarity of the index so that a higher score is better.
     /// </summary>
-    /// <param name="similarity">The similarity of the field in the index.</param>
+    /// <param name="similarity">The name of the similarity of the field in the index, one that <see cref="EnsureScores"/> takes.</param>
     /// <param name="score">The <c>_score</c> of the hit.</param>
     /// <returns>The value of the function.</returns>
-    public double? Score(DenseVectorSimilarity similarity, double? score)
+    public double? Score(string similarity, double? score)
     {
         if (score is not { } s)
         {
@@ -131,13 +135,13 @@ internal sealed class ElasticsearchDistanceFunction
         var value = similarity switch
         {
             // _score = (1 + similarity) / 2: the cosine, or the dot product of unit-length vectors.
-            DenseVectorSimilarity.Cosine or DenseVectorSimilarity.DotProduct => (2 * s) - 1,
+            Cosine or DotProduct => (2 * s) - 1,
 
             // _score = 1 / (1 + distance²): the squared distance.
-            DenseVectorSimilarity.L2Norm => Math.Max(0, (1 / s) - 1),
+            L2Norm => Math.Max(0, (1 / s) - 1),
 
             // _score = 1 / (1 - dot) for a negative dot product, dot + 1 otherwise: the dot product.
-            DenseVectorSimilarity.MaxInnerProduct => s >= 1 ? s - 1 : 1 - (1 / s),
+            MaxInnerProduct => s >= 1 ? s - 1 : 1 - (1 / s),
 
             _ => s
         };
@@ -154,14 +158,4 @@ internal sealed class ElasticsearchDistanceFunction
     /// <returns>Whether the value meets the threshold.</returns>
     public bool MeetsThreshold(double value, double threshold)
         => _lowerIsBetter ? value <= threshold : value >= threshold;
-
-    // The name Elasticsearch gives a similarity.
-    private static string GetName(DenseVectorSimilarity similarity) => similarity switch
-    {
-        DenseVectorSimilarity.Cosine => "cosine",
-        DenseVectorSimilarity.DotProduct => "dot_product",
-        DenseVectorSimilarity.L2Norm => "l2_norm",
-        DenseVectorSimilarity.MaxInnerProduct => MaxInnerProduct,
-        _ => similarity.ToString()
-    };
 }
