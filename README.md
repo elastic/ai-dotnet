@@ -90,6 +90,8 @@ characteristics.
 In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
 `Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do not
 count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.
+`Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list is
+indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts.
 
 ## Getting Started
 

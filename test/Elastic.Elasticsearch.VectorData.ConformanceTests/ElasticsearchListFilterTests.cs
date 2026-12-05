@@ -1,0 +1,200 @@
+// Licensed to Elasticsearch B.V under one or more agreements.
+// Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
+// See the LICENSE file in the project root for more information.
+
+using System.Linq.Expressions;
+
+using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
+
+using Microsoft.Extensions.VectorData;
+
+using Xunit;
+
+namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
+
+// Contains and Any on a list property, for each element type. A list is indexed as keyword, so an element compares as the text the
+// source serializer stored.
+public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private static readonly Guid FirstGuid = new("6f9619ff-8b86-d011-b42d-00c04fc964ff");
+    private static readonly Guid SecondGuid = new("11111111-2222-3333-4444-555555555555");
+    private static readonly DateOnly FirstDate = new(2024, 1, 1);
+    private static readonly DateOnly SecondDate = new(2024, 6, 1);
+    private static readonly TimeOnly WholeTime = new(10, 0, 0);
+    private static readonly TimeOnly FractionTime = new(10, 0, 0, 123);
+    private static readonly DateTime UtcTime = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTimeOffset OffsetTime = new(2024, 1, 1, 10, 0, 0, TimeSpan.FromHours(2));
+
+    private static readonly string[] StringValues = ["a", "A"];
+    private static readonly int[] IntValues = [5, 0];
+    private static readonly long[] LongValues = [long.MaxValue];
+    private static readonly bool[] BoolValues = [false];
+    private static readonly Guid[] GuidValues = [FirstGuid];
+    private static readonly DateOnly[] DateOnlyValues = [FirstDate];
+    private static readonly TimeOnly[] TimeOnlyValues = [FractionTime];
+    private static readonly DateTime[] DateTimeValues = [UtcTime];
+    private static readonly DateTimeOffset[] DateTimeOffsetValues = [OffsetTime];
+    private static readonly decimal[] DecimalValues = [8.5m];
+
+    private static readonly Record[] Records =
+    [
+        new()
+        {
+            Key = "first",
+            Strings = ["a", "a b"],
+            Ints = [-1, 5],
+            Longs = [long.MaxValue],
+            Shorts = [7],
+            UInts = [uint.MaxValue],
+            Bools = [true],
+            Guids = [FirstGuid],
+            DateOnlys = [FirstDate],
+            TimeOnlys = [WholeTime],
+            DateTimes = [UtcTime],
+            DateTimeOffsets = [OffsetTime],
+            Decimals = [8.50m],
+            Vector = new float[] { 1, 0, 0, 0 }
+        },
+        new()
+        {
+            Key = "second",
+            Strings = ["A"],
+            Ints = [0, int.MaxValue],
+            Longs = [-5],
+            Shorts = [-7],
+            UInts = [0],
+            Bools = [false],
+            Guids = [SecondGuid],
+            DateOnlys = [SecondDate],
+            TimeOnlys = [FractionTime],
+            DateTimes = [UtcTime.AddMilliseconds(120)],
+            DateTimeOffsets = [OffsetTime.AddMilliseconds(500)],
+            Decimals = [10m],
+            Vector = new float[] { 0, 1, 0, 0 }
+        },
+        new() { Key = "empty", Vector = new float[] { 0, 0, 1, 0 } },
+    ];
+
+    public static TheoryData<string> Filters => [.. FilterExpressions.Keys];
+
+    private static readonly Dictionary<string, Expression<Func<Record, bool>>> FilterExpressions = new()
+    {
+        ["string Contains"] = r => r.Strings.Contains("a"),
+        ["string Contains, other case"] = r => r.Strings.Contains("A"),
+        ["string Contains, with a space"] = r => r.Strings.Contains("a b"),
+        ["string Any"] = r => r.Strings.Any(x => StringValues.Contains(x)),
+        ["int Contains"] = r => r.Ints.Contains(-1),
+        ["int Contains MaxValue"] = r => r.Ints.Contains(int.MaxValue),
+        ["int Any"] = r => r.Ints.Any(x => IntValues.Contains(x)),
+        ["long Contains MaxValue"] = r => r.Longs.Contains(long.MaxValue),
+        ["long Any"] = r => r.Longs.Any(x => LongValues.Contains(x)),
+        ["short Contains"] = r => r.Shorts.Contains((short)-7),
+        ["uint Contains MaxValue"] = r => r.UInts.Contains(uint.MaxValue),
+        ["bool Contains"] = r => r.Bools.Contains(true),
+        ["bool Any"] = r => r.Bools.Any(x => BoolValues.Contains(x)),
+        ["Guid Contains"] = r => r.Guids.Contains(SecondGuid),
+        ["Guid Any"] = r => r.Guids.Any(x => GuidValues.Contains(x)),
+        ["DateOnly Contains"] = r => r.DateOnlys.Contains(SecondDate),
+        ["DateOnly Any"] = r => r.DateOnlys.Any(x => DateOnlyValues.Contains(x)),
+        ["TimeOnly Contains"] = r => r.TimeOnlys.Contains(WholeTime),
+        ["TimeOnly Any, with a fraction"] = r => r.TimeOnlys.Any(x => TimeOnlyValues.Contains(x)),
+    };
+
+    public static TheoryData<string> DateAndDecimalFilters => [.. DateAndDecimalFilterExpressions.Keys];
+
+    // The text of a date or a decimal can differ for equal values: another offset or kind, or 8.50 for 8.5.
+    private static readonly Dictionary<string, Expression<Func<Record, bool>>> DateAndDecimalFilterExpressions = new()
+    {
+        ["DateTime Contains"] = r => r.DateTimes.Contains(UtcTime),
+        ["DateTime Any"] = r => r.DateTimes.Any(x => DateTimeValues.Contains(x)),
+        ["DateTimeOffset Contains"] = r => r.DateTimeOffsets.Contains(OffsetTime),
+        ["DateTimeOffset Any"] = r => r.DateTimeOffsets.Any(x => DateTimeOffsetValues.Contains(x)),
+        ["decimal Contains"] = r => r.Decimals.Contains(8.5m),
+        ["decimal Any"] = r => r.Decimals.Any(x => DecimalValues.Contains(x)),
+    };
+
+    // The keys of the records the filter returns, against the keys of the records C# returns for it.
+    [Theory]
+    [MemberData(nameof(Filters))]
+    public async Task Contains_and_Any_on_a_list_return_what_CSharp_returns(string filter)
+    {
+        var collection = await CreateCollectionAsync();
+        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).Order().ToList();
+
+        var actual = (await collection.GetAsync(FilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
+            .Select(r => r.Key).Order().ToList();
+
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [MemberData(nameof(DateAndDecimalFilters))]
+    public async Task Contains_and_Any_on_a_list_of_dates_or_decimals_throw_NotSupportedException(string filter)
+    {
+        var collection = await CreateCollectionAsync();
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(DateAndDecimalFilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
+    private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
+    {
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>("listfilters");
+        if (!await collection.CollectionExistsAsync(Cancellation))
+        {
+            await collection.EnsureCollectionExistsAsync(Cancellation);
+            await collection.UpsertAsync(Records, Cancellation);
+            await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
+        }
+
+        return collection;
+    }
+
+    public sealed class Record
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<string> Strings { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<int> Ints { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<long> Longs { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<short> Shorts { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<uint> UInts { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<bool> Bools { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<Guid> Guids { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<DateOnly> DateOnlys { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<TimeOnly> TimeOnlys { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<DateTime> DateTimes { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<DateTimeOffset> DateTimeOffsets { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<decimal> Decimals { get; set; } = [];
+
+        [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+}

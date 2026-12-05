@@ -176,7 +176,7 @@ internal sealed class ElasticsearchFilterTranslator :
             _ => throw new NotSupportedException("Unsupported method call: Enumerable.Any.")
         };
 
-        return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToFieldValue).ToArray()));
+        return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToListElementValue).ToArray()));
     }
 
     private Query TranslateContains(Expression source, Expression item)
@@ -191,7 +191,7 @@ internal sealed class ElasticsearchFilterTranslator :
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
-                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([ToFieldValue(constant.Value)]));
+                return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([ToListElementValue(constant.Value)]));
             }
 
             // Contains over inline enumerable.
@@ -250,6 +250,19 @@ internal sealed class ElasticsearchFilterTranslator :
         DateTime dateTime => dateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffK", CultureInfo.InvariantCulture),
         _ => null
     };
+
+    /// <summary>
+    /// Gets the value to compare an element of a list field with. A list is indexed as keyword, so an element compares as the text
+    /// the source serializer stored. The text of a date or a <see cref="decimal" /> can differ for equal values, with another
+    /// offset or kind, or 8.50 for 8.5: they throw <see cref="NotSupportedException" />, as in
+    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.
+    /// </summary>
+    private FieldValue ToListElementValue(object? value)
+        => value is DateTime or DateTimeOffset or decimal
+            ? throw new NotSupportedException(
+                $"A filter on the elements of a list of {value.GetType().Name} is not supported: Elasticsearch indexes a list as keyword, " +
+                $"so an element compares as text, and the text of a {value.GetType().Name} can differ for equal values.")
+            : ToFieldValue(value);
 
     /// <summary>
     /// Gets the value to compare a field with. A date, a time, a <see cref="decimal" /> or a <see cref="Guid" /> is compared
