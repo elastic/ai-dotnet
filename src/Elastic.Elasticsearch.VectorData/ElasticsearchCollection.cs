@@ -446,12 +446,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // it. A similarity the function cannot score fails every search, so it is checked before the vector is generated and the
         // search runs.
         var similarity = _semanticKernelConnectorCompatibility
-            ? default
-            : await GetIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
-        if (!_semanticKernelConnectorCompatibility)
-        {
-            ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(Name, vectorProperty, similarity);
-        }
+            ? null
+            : await GetCheckedIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
 
         var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
 
@@ -481,12 +477,19 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
+        // Records from a search whose mapping had no field: the field came in between, with a similarity of its own.
+        if (!_semanticKernelConnectorCompatibility && similarity is null && hits.Count > 0)
+        {
+            similarity = await GetCheckedIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false)
+                ?? ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty);
+        }
+
         // Map to date model.
 
         var mappedResults = hits
-            .Select(x => (Hit: x, Score: _semanticKernelConnectorCompatibility
-                ? x.Score
-                : ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, similarity, x.Score)))
+            .Select(x => (Hit: x, Score: similarity is { } s
+                ? ElasticsearchCollectionCreateMapping.GetDistanceFunctionScore(vectorProperty, s, x.Score)
+                : x.Score))
             .Where(x => options.ScoreThreshold is not { } threshold || MeetsScoreThreshold(vectorProperty, x.Score, threshold))
             .Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
@@ -570,10 +573,24 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
     }
 
+    // The similarity of the index for a vector property, checked against the distance function of the property, or null where the
+    // mapping has no field for the property yet.
+    private async Task<DenseVectorSimilarity?> GetCheckedIndexSimilarityAsync(VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
+    {
+        var similarity = await GetIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
+
+        // Without the field, the similarity the connector creates for the function, which throws for a function Elasticsearch does
+        // not support.
+        ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(
+            Name, vectorProperty, similarity ?? ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty));
+
+        return similarity;
+    }
+
     // The similarity the index has for a vector property, which sets how the _score of a hit follows from it: an index created
-    // by an earlier version, or by hand, can have another one than the connector creates now. The read is shared by the searches of
-    // the collection, so no search cancels it.
-    private async Task<DenseVectorSimilarity> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
+    // by an earlier version, or by hand, can have another one than the connector creates now. Null where the mapping has no field
+    // for the property. The read is shared by the searches of the collection, so no search cancels it.
+    private async Task<DenseVectorSimilarity?> GetIndexSimilarityAsync(VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
     {
         var read = _indexSimilarities ??= ReadIndexSimilaritiesAsync();
 
@@ -608,9 +625,22 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         // Elasticsearch takes cosine where the mapping sets no similarity.
-        return similarities.TryGetValue(vectorProperty.StorageName, out var similarity)
-            ? similarity ?? DenseVectorSimilarity.Cosine
-            : ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty, _semanticKernelConnectorCompatibility);
+        if (similarities.TryGetValue(vectorProperty.StorageName, out var similarity))
+        {
+            return similarity ?? DenseVectorSimilarity.Cosine;
+        }
+
+        // Without the privilege, the similarity the connector creates for the function, as for an index the connector created.
+        if (ReferenceEquals(similarities, UnreadableSimilarities))
+        {
+            return ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty, _semanticKernelConnectorCompatibility);
+        }
+
+        // A mapping without the field, as an index has before its first document when nothing else created the field: the search
+        // finds nothing, and the field can come later with another similarity, from the dynamic mapping or by hand. Read the
+        // mapping again at the next search.
+        _ = Interlocked.CompareExchange(ref _indexSimilarities, null, read);
+        return null;
     }
 
     // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.

@@ -342,6 +342,69 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
+    // An index whose mapping has no vector field yet, as one created before its documents: the first search finds nothing. Then the
+    // field comes with dot_product, the similarity of 0.3.1, and the search scores by it.
+    [Fact]
+    public async Task SearchAsync_reads_the_mapping_again_when_it_had_no_vector_field()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(SearchAsync_reads_the_mapping_again_when_it_had_no_vector_field));
+        var client = ElasticsearchTestStore.Instance.Client;
+        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT, $"/{name}", PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}"""), Cancellation);
+        using var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
+
+        Assert.Empty(await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation));
+
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT,
+            $"/{name}/_mapping",
+            PostData.String(/*lang=json,strict*/ """{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}"""),
+            Cancellation);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
+    // The field created at the first document by the dynamic mapping of Elasticsearch, with cosine: a distance function that cannot
+    // score cosine throws, as on an index that had the field from the start.
+    [Theory]
+    [InlineData(DistanceFunction.DotProductSimilarity)]
+    [InlineData(DistanceFunction.EuclideanDistance)]
+    public async Task SearchAsync_reads_the_mapping_again_when_the_dynamic_mapping_creates_the_vector_field(string distanceFunction)
+    {
+        var name = fixture.TestStore.AdjustCollectionName($"dynamic_vector_{distanceFunction}");
+        var client = ElasticsearchTestStore.Instance.Client;
+        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT, $"/{name}", PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}"""), Cancellation);
+
+        // Elasticsearch maps an array of 128 to 4096 numbers as a dense_vector with cosine, and a shorter one as float.
+        var vector = new ReadOnlyMemory<float>([1, .. new float[127]]);
+        VectorStoreCollectionDefinition definition = new()
+        {
+            Properties =
+            [
+                new VectorStoreKeyProperty("Key", typeof(string)),
+                new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 128) { DistanceFunction = distanceFunction }
+            ]
+        };
+        using var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, definition);
+
+        Assert.Empty(await collection.SearchAsync(vector, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation));
+
+        await collection.UpsertAsync(new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = vector }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(vector, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("cosine", exception.Message, StringComparison.Ordinal);
+    }
+
     // EnsureCollectionDeletedAsync forgets the similarity also when the index is already gone, as after another process deleted it.
     [Fact]
     public async Task EnsureCollectionDeletedAsync_forgets_the_similarity_of_a_missing_index()

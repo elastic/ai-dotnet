@@ -87,6 +87,50 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"The search stopped after {watch.Elapsed}.");
     }
 
+    // The first document creates the field between the read of the mapping and the search: the search finds records for a mapping
+    // without the field, so it reads the mapping again before the scores, and scores by the similarity of the field.
+    [Fact]
+    public async Task A_field_that_comes_during_the_search_scores_by_its_similarity()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_scores_by_its_similarity));
+        var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        await CreateIndexByHandAsync(name, "dot_product");
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+        Assert.Equal(2, client.Reads);
+    }
+
+    // The same with a similarity the distance function cannot score: the search throws, as on an index that had the field before.
+    [Fact]
+    public async Task A_field_that_comes_during_the_search_is_checked()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_is_checked));
+        var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        await CreateIndexByHandAsync(name, "cosine");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("cosine", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(2, client.Reads);
+    }
+
+    // An index created by hand with the similarity, holding one record.
+    private static async Task CreateIndexByHandAsync(string name, string similarity)
+    {
+        var store = ElasticsearchTestStore.Instance;
+        var mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}""";
+        await store.Client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await store.Client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT, $"/{name}", PostData.String(mapping.Replace("SIMILARITY", similarity, StringComparison.Ordinal)), Cancellation);
+        await store.Client.Transport.RequestAsync<StringResponse>(
+            Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", PostData.String(/*lang=json,strict*/ """{"vector":[1,0,0,0]}"""), Cancellation);
+    }
+
     public sealed class Record
     {
         [VectorStoreKey]
@@ -104,6 +148,17 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
             await Task.Delay(delay, cancellationToken);
             return await base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
         }
+    }
+
+    // The first read of the mapping finds no vector field, as a read before the first document of an index whose field comes from it.
+    private sealed class FieldLessFirstReadClient(ElasticsearchClient client) : MockableElasticsearchClient(client, ownsClient: false)
+    {
+        public int Reads { get; private set; }
+
+        public override Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+            => ++Reads == 1
+                ? Task.FromResult<IReadOnlyDictionary<string, DenseVectorSimilarity?>>(new Dictionary<string, DenseVectorSimilarity?>())
+                : base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
     }
 
     // The first read of the mapping throws an exception that is not a transport exception, as a bug or a broken response can.
