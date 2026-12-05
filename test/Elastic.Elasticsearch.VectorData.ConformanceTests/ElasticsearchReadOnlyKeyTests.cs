@@ -170,6 +170,51 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
     }
 
+    // Wrong or expired credentials are not a missing privilege: the read of the mapping fails with the 401 of Elasticsearch, as
+    // every request of the client would, for every distance function and for a filter on a decimal.
+    [Fact]
+    public async Task Wrong_credentials_fail_the_read_of_the_mapping_with_the_401_of_Elasticsearch()
+    {
+        const string name = "wrong_credentials";
+
+        await elasticsearch.CreateDotProductIndexAsync(name);
+
+        using var store = new ElasticsearchVectorStore(elasticsearch.CreateClient(new BasicAuthentication(ElasticsearchBuilder.DefaultUsername, "wrong")), ownsClient: true);
+        var operations = new Func<Task>[]
+        {
+            () => store.GetCollection<string, DotProductRecord>(name).SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask(),
+            () => store.GetCollection<string, Record>(name).SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask(),
+            () => store.GetCollection<string, DecimalRecord>(name).GetAsync(r => r.Price == 8.5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask(),
+        };
+
+        foreach (var operation in operations)
+        {
+            var exception = await Assert.ThrowsAsync<VectorStoreException>(operation);
+
+            Assert.Equal("indices.get_field_mapping", exception.OperationName);
+            Assert.Equal(401, (exception.InnerException as TransportException)?.ApiCallDetails?.HttpStatusCode);
+        }
+    }
+
+    // A 401 keeps nothing: once the credentials work, the next search reads the mapping and scores by it.
+    [Fact]
+    public async Task A_401_keeps_nothing_and_the_next_search_reads_the_mapping()
+    {
+        const string name = "wrong_credentials_once";
+
+        await elasticsearch.CreateDotProductIndexAsync(name);
+
+        var client = new WrongCredentialsOnceClient(elasticsearch.CreateClient(), elasticsearch.CreateClient(new BasicAuthentication(ElasticsearchBuilder.DefaultUsername, "wrong")));
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
+
+        var exception = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(401, (exception.InnerException as TransportException)?.ApiCallDetails?.HttpStatusCode);
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
     public sealed class DecimalRecord
     {
         [VectorStoreKey]
@@ -189,6 +234,19 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
+    // The first read of the mapping goes with wrong credentials, as after a key expired and before a new one came; the client
+    // owns both.
+    private sealed class WrongCredentialsOnceClient(ElasticsearchClient client, ElasticsearchClient wrongCredentials) : MockableElasticsearchClient(client, ownsClient: true)
+    {
+        private readonly MockableElasticsearchClient _wrongCredentials = new(wrongCredentials, ownsClient: true);
+        private int _reads;
+
+        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
+            => Interlocked.Increment(ref _reads) == 1
+                ? _wrongCredentials.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken)
+                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 
     // Elasticsearch with security on, as the image starts by default: HTTPS, the user elastic and API keys.

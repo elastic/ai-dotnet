@@ -733,9 +733,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     () => _elasticsearchClient.GetFieldMappingsAsync(Name, names, cancellationToken))
                 .ConfigureAwait(false);
         }
-        catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 401 or 403 })
+        catch (VectorStoreException e) when (e.InnerException is TransportException { ApiCallDetails.HttpStatusCode: 403 })
         {
-            // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping.
+            // A key without the privilege view_index_metadata, such as one with read only, cannot read the mapping. A 401 is no
+            // missing privilege: the credentials are wrong or expired, and the read fails as every request of the client would.
             return ElasticsearchFieldMappings.Unreadable;
         }
         catch (VectorStoreException e) when (cancellationToken.IsCancellationRequested)
