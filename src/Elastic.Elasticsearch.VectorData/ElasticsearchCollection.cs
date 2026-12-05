@@ -668,6 +668,17 @@ public class ElasticsearchCollection<TKey, TRecord> :
         bool fresh,
         CancellationToken cancellationToken)
     {
+        // An index name cannot have a colon, so a name with one is an index on a remote cluster, whose mapping Elasticsearch
+        // does not read: it answers 400.
+#if NET
+        if (Name.Contains(':', StringComparison.Ordinal))
+#else
+        if (Name.IndexOf(':') >= 0)
+#endif
+        {
+            return (ElasticsearchFieldMappings.Remote, 0);
+        }
+
         int generation;
         var kept = new List<ElasticsearchFieldMappings.Field>();
         lock (_fieldMappingsLock)
@@ -768,6 +779,15 @@ public class ElasticsearchCollection<TKey, TRecord> :
     {
         // Without the mapping no distance function can check the similarity of the index, and a score could be wrong without a
         // sign: an index of 0.3.1 has dot_product for DotProductSimilarity, and an index created by hand can have any similarity.
+        if (mappings.IsRemote)
+        {
+            throw new InvalidOperationException(
+                $"The index '{Name}' is on a remote cluster, whose mapping a client cannot read, so the similarity of " +
+                $"'{vectorProperty.StorageName}' is unknown, and so is the score of its distance function: an index created by " +
+                "Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, or by hand, can have another similarity than the one this " +
+                "version creates. Set SemanticKernelConnectorCompatibility to get the Elasticsearch _score, as 0.3.1 returned it.");
+        }
+
         if (!mappings.IsReadable)
         {
             throw new InvalidOperationException(
@@ -810,6 +830,15 @@ public class ElasticsearchCollection<TKey, TRecord> :
         if (decimalProperties.Count == 0)
         {
             return null;
+        }
+
+        if (mappings.IsRemote)
+        {
+            throw new NotSupportedException(
+                $"The index '{Name}' is on a remote cluster, whose mapping a client cannot read, so a filter cannot compare the " +
+                $"decimal property '{decimalProperties.First().ModelName}': an index created by this version maps a decimal as double, " +
+                "which compares numbers, and an index created by Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 as keyword, " +
+                "which compares text.");
         }
 
         if (!mappings.IsReadable)

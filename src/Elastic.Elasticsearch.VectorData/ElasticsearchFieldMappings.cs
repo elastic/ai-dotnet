@@ -18,10 +18,11 @@ internal sealed class ElasticsearchFieldMappings
 {
     private readonly Dictionary<string, Field> _fields;
 
-    private ElasticsearchFieldMappings(IEnumerable<Field>? fields)
+    private ElasticsearchFieldMappings(IEnumerable<Field>? fields, bool isRemote = false)
     {
         _fields = fields?.ToDictionary(field => field.Name, StringComparer.Ordinal) ?? [];
         IsReadable = fields is not null;
+        IsRemote = isRemote;
     }
 
     /// <summary>
@@ -30,9 +31,20 @@ internal sealed class ElasticsearchFieldMappings
     public static ElasticsearchFieldMappings Unreadable { get; } = new(null);
 
     /// <summary>
+    /// Gets the mappings of a collection whose name is an index on a remote cluster: Elasticsearch reads the mapping of local
+    /// indices only.
+    /// </summary>
+    public static ElasticsearchFieldMappings Remote { get; } = new(null, isRemote: true);
+
+    /// <summary>
     /// Gets a value indicating whether the client could read the mappings.
     /// </summary>
     public bool IsReadable { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the mappings are of an index on a remote cluster, which no privilege lets a client read.
+    /// </summary>
+    public bool IsRemote { get; }
 
     /// <summary>
     /// Gets the fields.

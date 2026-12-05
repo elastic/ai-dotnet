@@ -50,7 +50,8 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`, and
   so do the indices of an alias or a pattern with different similarities. A key without the privilege
   `view_index_metadata` cannot read the mapping, so every search then throws `InvalidOperationException`, which names
-  the privilege and `SemanticKernelConnectorCompatibility`.
+  the privilege and `SemanticKernelConnectorCompatibility`. So does a search on an index of a remote cluster,
+  `cluster:index`, whose mapping no client can read.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
   instead of a `string`. A document id that is not a value of that type throws `VectorStoreException`.
 - An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
@@ -63,8 +64,8 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 - A `decimal` data property is a `double` in a new index instead of a `keyword`, so a filter compares numbers: `8.5` and
   `8.50` are equal, and `10` is greater than `9.5`. Two values that differ only after 15 to 17 significant digits are
   equal in a filter. An existing index keeps its mapping: a filter that compares a `decimal` reads the mapping, and
-  throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, or where the key
-  cannot read the mapping, which needs the privilege `view_index_metadata`.
+  throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, where the key
+  cannot read the mapping, which needs the privilege `view_index_metadata`, or where the index is on a remote cluster.
 
 A collection reads only the fields of the mapping that a search or a filter needs, and keeps them where every index of
 its name has them. `EnsureCollectionExistsAsync` and `EnsureCollectionDeletedAsync` read them again, and so does a new

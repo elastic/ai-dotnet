@@ -414,6 +414,38 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         Assert.Equal((0, 1), (reads, client.Reads));
     }
 
+    // A name with a colon is an index on a remote cluster, whose mapping the read cannot get: Elasticsearch answers 400 for a remote
+    // index. So the collection does not read, and throws without the option, which names it; with the option the search returns
+    // the _score, as in 0.3.1. The cluster of the tests is a remote cluster of itself.
+    [Fact]
+    public async Task A_remote_index_reads_no_mapping_and_throws_without_the_option()
+    {
+        var index = await CreateIndexAsync(nameof(A_remote_index_reads_no_mapping_and_throws_without_the_option), "dot_product", ("same", [1, 0, 0, 0]));
+        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, "/_cluster/settings", /*lang=json,strict*/ """{"persistent":{"cluster.remote.self.seeds":["127.0.0.1:9300"]}}""");
+        for (var waited = 0; !(await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.GET, "/_remote/info")).Contains("\"connected\":true", StringComparison.Ordinal) && waited < 10000; waited += 100)
+        {
+            await Task.Delay(100, Cancellation);
+        }
+
+        var client = new CountingElasticsearchClient(Client);
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, $"self:{index}");
+        using var compatible = new ElasticsearchCollection<string, TextRecord>(() => client, $"self:{index}", new() { SemanticKernelConnectorCompatibility = true });
+
+        var search = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        var filter = await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Price == 8.5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        var searches = client.Searches;
+        var result = await compatible.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Contains("remote cluster", search.Message, StringComparison.Ordinal);
+        Assert.Contains("SemanticKernelConnectorCompatibility", search.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("view_index_metadata", search.Message, StringComparison.Ordinal);
+        Assert.Contains("remote cluster", filter.Message, StringComparison.Ordinal);
+        Assert.Equal((0, 0), (client.Reads, searches));
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
     private const string MaxInnerProduct = "max_inner_product";
 
     // An index without a vector field, as one created before its documents.
