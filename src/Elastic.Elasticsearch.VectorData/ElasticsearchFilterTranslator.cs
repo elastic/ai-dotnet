@@ -179,6 +179,13 @@ internal sealed class ElasticsearchFilterTranslator :
             throw new NotSupportedException("Unsupported method call: Enumerable.Any.");
         }
 
+        // The source serializer writes a byte[] as base64 text, so Elasticsearch has no element of it to compare.
+        if (property.Type == typeof(byte[]))
+        {
+            throw new NotSupportedException(
+                $"Any on the byte[] property '{property.ModelName}' is not supported: Elasticsearch stores a byte[] as base64 text, which has no elements to compare.");
+        }
+
         var elements = (values switch
         {
             NewArrayExpression { NodeType: ExpressionType.NewArrayInit } newArray => newArray.Expressions.Select(e => e is ConstantExpression { Value: var value }

@@ -64,6 +64,7 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             Floats = [1.5f, 0.1f],
             Doubles = [0.1, 100.0],
             ULongs = [ulong.MaxValue],
+            Bytes = [1, 2],
             Vector = new float[] { 1, 0, 0, 0 }
         },
         new()
@@ -187,6 +188,19 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             () => collection.GetAsync(r => r.Strings.Any(x => new string[1].Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
     }
 
+    // A byte[] property is stored as base64 text, so Elasticsearch has no element of it to compare: Any on it throws, where it
+    // found no record.
+    [Fact]
+    public async Task Any_on_a_byte_array_property_throws_NotSupportedException()
+    {
+        var collection = await CreateCollectionAsync();
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Bytes.Any(x => ByteValues.Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
+    private static readonly byte[] ByteValues = [1];
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>("listfilters");
@@ -249,6 +263,12 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<ulong> ULongs { get; set; } = [];
+
+        // A byte[] on purpose: the serializer writes it as base64 text.
+#pragma warning disable CA1819 // Properties should not return arrays
+        [VectorStoreData(IsIndexed = true)]
+        public byte[] Bytes { get; set; } = [];
+#pragma warning restore CA1819
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }
