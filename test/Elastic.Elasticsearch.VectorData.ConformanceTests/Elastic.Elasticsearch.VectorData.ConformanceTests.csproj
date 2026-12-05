@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.VectorData.ConformanceTests" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" VersionOverride="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" VersionOverride="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.13" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
