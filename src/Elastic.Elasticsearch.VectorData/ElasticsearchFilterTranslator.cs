@@ -9,7 +9,6 @@ using System.Text.Json.Nodes;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
-using Elastic.Transport.Extensions;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
@@ -331,26 +330,11 @@ internal sealed class ElasticsearchFilterTranslator :
             return FieldValue.FromValue(value);
         }
 
-        return SerializeSource(value) switch
+        return ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, value) switch
         {
             JsonValue text when text.GetValueKind() is JsonValueKind.String => FieldValue.String(text.GetValue<string>()),
             JsonValue number when number.GetValueKind() is JsonValueKind.Number => FieldValue.String(number.ToJsonString()),
             _ => throw new NotSupportedException($"Unsupported value type '{value!.GetType().Name}'.")
         };
-    }
-
-    private JsonNode? SerializeSource(object? value)
-    {
-        if (_elasticsearchClientSettings.SourceSerializer.TryGetJsonSerializerOptions(out var options))
-        {
-            return JsonSerializer.SerializeToNode(value, options);
-        }
-
-        using var stream = _elasticsearchClientSettings.MemoryStreamFactory.Create();
-
-        _elasticsearchClientSettings.SourceSerializer.Serialize(value, stream);
-        stream.Position = 0;
-
-        return _elasticsearchClientSettings.SourceSerializer.Deserialize<JsonNode>(stream);
     }
 }

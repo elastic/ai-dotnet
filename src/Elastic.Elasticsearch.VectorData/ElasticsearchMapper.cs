@@ -58,7 +58,7 @@ internal sealed class ElasticsearchMapper<TKey, TRecord> :
         var keyProperty = _model.KeyProperty;
         var keyValue = ElasticsearchKeyMapping.KeyToElasticsearchId(keyProperty.GetValueAsObject(dataModel) ?? throw new InvalidOperationException("Key can not be 'null'."));
 
-        var document = SerializeSource(dataModel, _elasticsearchClientSettings).AsObject();
+        var document = ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, dataModel)!.AsObject();
 
         // In Elasticsearch, the key aka. id is stored outside the document payload.
         document.Remove(keyProperty.StorageName);
@@ -138,22 +138,5 @@ internal sealed class ElasticsearchMapper<TKey, TRecord> :
         }
 
         return _elasticsearchClientSettings.SourceSerializer.Deserialize<TRecord>(dataModel)!;
-    }
-
-    private static JsonNode SerializeSource<T>(T obj, IElasticsearchClientSettings settings)
-    {
-        // TODO: Add SerializeToNode extension in Elastic.Transport.
-
-        if (settings.SourceSerializer.TryGetJsonSerializerOptions(out var options))
-        {
-            return JsonSerializer.SerializeToNode(obj, options)!;
-        }
-
-        using var stream = settings.MemoryStreamFactory.Create();
-
-        settings.SourceSerializer.Serialize(obj, stream);
-        stream.Position = 0;
-
-        return settings.SourceSerializer.Deserialize<JsonNode>(stream);
     }
 }
