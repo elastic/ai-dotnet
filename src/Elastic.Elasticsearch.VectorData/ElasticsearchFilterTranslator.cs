@@ -180,14 +180,21 @@ internal sealed class ElasticsearchFilterTranslator :
             throw new NotSupportedException("Unsupported method call: Enumerable.Any.");
         }
 
-        var elements = values switch
+        var elements = (values switch
         {
             NewArrayExpression newArray => newArray.Expressions.Select(e => e is ConstantExpression { Value: var value }
                 ? value
                 : throw new NotSupportedException("Inline array elements must be constants.")),
             ConstantExpression { Value: IEnumerable enumerable and not string } => enumerable.Cast<object?>(),
             _ => throw new NotSupportedException("Unsupported method call: Enumerable.Any.")
-        };
+        }).ToList();
+
+        // Elasticsearch does not index the null elements of a list, so no query finds a record by one.
+        if (elements.Contains(null))
+        {
+            throw new NotSupportedException(
+                "A null among the values of Any with Contains is not supported: Elasticsearch does not index the null elements of a list.");
+        }
 
         return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToListElementValue).ToArray()));
     }

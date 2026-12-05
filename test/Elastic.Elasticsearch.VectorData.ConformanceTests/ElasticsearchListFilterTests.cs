@@ -140,6 +140,25 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             () => collection.GetAsync(DateAndDecimalFilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
     }
 
+    // Elasticsearch does not index the null elements of a list, so no query finds a record by one: a null among the values throws
+    // before the request.
+    [Fact]
+    public async Task Any_with_null_among_the_values_throws_NotSupportedException_before_the_request()
+    {
+        var name = (await CreateCollectionAsync()).Name;
+        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Strings.Any(x => ValuesWithNull.Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Strings.Any(x => new[] { "a", null }.Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal(0, client.Searches);
+    }
+
+    private static readonly string?[] ValuesWithNull = ["a", null];
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>("listfilters");
