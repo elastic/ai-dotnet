@@ -12,7 +12,7 @@ using Elastic.Clients.Elasticsearch.QueryDsl;
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 
 // Counts the reads of the mapping and the searches the collection sends to Elasticsearch.
-internal sealed class CountingElasticsearchClient(ElasticsearchClient client) : MockableElasticsearchClient(client, ownsClient: false)
+internal sealed class CountingElasticsearchClient(ElasticsearchClient client, bool ownsClient = false) : MockableElasticsearchClient(client, ownsClient)
 {
     public int Reads { get; private set; }
 

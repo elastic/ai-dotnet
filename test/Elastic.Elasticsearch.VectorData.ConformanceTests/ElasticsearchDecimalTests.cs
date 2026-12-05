@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
-using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -47,7 +46,7 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
     {
         var collection = await CreateCollectionAsync(nameof(Compatibility_keeps_the_keyword_mapping), compatibility: true);
 
-        Assert.Contains("\"price\":{\"type\":\"keyword\"}", await GetMappingAsync(collection.Name), StringComparison.Ordinal);
+        Assert.Contains("\"price\":{\"type\":\"keyword\"}", await ElasticsearchRequests.GetMappingAsync(ElasticsearchTestStore.Instance.Client, collection.Name), StringComparison.Ordinal);
     }
 
     // An index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 maps a decimal as keyword, which compares text: 8.5 does not
@@ -112,9 +111,6 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
 
     private static async Task<List<string>> GetKeysAsync(VectorStoreCollection<string, Record> collection, System.Linq.Expressions.Expression<Func<Record, bool>> filter)
         => (await collection.GetAsync(filter, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation)).Select(r => r.Key).Order().ToList();
-
-    private static async Task<string> GetMappingAsync(string index)
-        => (await ElasticsearchTestStore.Instance.Client.Transport.RequestAsync<StringResponse>(Transport.HttpMethod.GET, $"/{index}/_mapping", Cancellation)).Body;
 
     public sealed class Record
     {

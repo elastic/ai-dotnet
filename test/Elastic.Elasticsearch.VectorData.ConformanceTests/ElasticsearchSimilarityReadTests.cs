@@ -45,12 +45,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_read_of_the_mapping_that_fails_in_the_transport_fails_the_search));
         var store = ElasticsearchTestStore.Instance;
-        await store.Client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await store.Client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}",
-            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""),
-            Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(store.Client, name, ElasticsearchRequests.DotProductIndex);
 
         var client = new FailingOnceClient(store.Client, new TransportException("The service is unavailable."));
         using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
@@ -122,13 +117,9 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     // An index created by hand with the similarity, holding one record.
     private static async Task CreateIndexByHandAsync(string name, string similarity)
     {
-        var store = ElasticsearchTestStore.Instance;
-        var mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}""";
-        await store.Client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await store.Client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT, $"/{name}", PostData.String(mapping.Replace("SIMILARITY", similarity, StringComparison.Ordinal)), Cancellation);
-        await store.Client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", PostData.String(/*lang=json,strict*/ """{"vector":[1,0,0,0]}"""), Cancellation);
+        var client = ElasticsearchTestStore.Instance.Client;
+        await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.VectorIndex(similarity));
+        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
     }
 
     public sealed class Record

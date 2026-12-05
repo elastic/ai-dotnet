@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
-using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -43,10 +42,9 @@ public class ElasticsearchIndexMappingTests(ElasticsearchFixture fixture) : ICla
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
 
-        var response = await ElasticsearchTestStore.Instance.Client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.GET, $"/{collection.Name}/_mapping", Cancellation);
+        var mapping = await ElasticsearchRequests.GetMappingAsync(ElasticsearchTestStore.Instance.Client, collection.Name);
 
-        Assert.Contains($"\"type\":\"{expectedType}\"", response.Body, StringComparison.Ordinal);
+        Assert.Contains($"\"type\":\"{expectedType}\"", mapping, StringComparison.Ordinal);
         await collection.EnsureCollectionDeletedAsync(Cancellation);
     }
 }

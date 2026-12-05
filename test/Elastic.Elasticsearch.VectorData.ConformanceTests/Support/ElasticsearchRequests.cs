@@ -1,0 +1,45 @@
+// Licensed to Elasticsearch B.V under one or more agreements.
+// Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
+// See the LICENSE file in the project root for more information.
+
+using Elastic.Clients.Elasticsearch;
+using Elastic.Transport;
+
+using Xunit;
+
+namespace Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
+
+// Requests to Elasticsearch without the connector, for the tests that prepare or read an index by hand. A request that fails
+// throws, so that a test does not go on with an index it did not get.
+internal static class ElasticsearchRequests
+{
+    // An index with a vector field of 4 dimensions and dot_product, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 created
+    // one for DotProductSimilarity.
+    public static string DotProductIndex => VectorIndex("dot_product");
+
+    // An index with a vector field of 4 dimensions and the similarity.
+    public static string VectorIndex(string similarity)
+        => /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}"""
+            .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
+
+    // Sends a request, and throws for a status that is not a success.
+    public static async Task<string> SendAsync(ElasticsearchClient client, Transport.HttpMethod method, string path, string? body = null)
+    {
+        var response = await client.Transport.RequestAsync<StringResponse>(
+            method, path, body is null ? null : PostData.String(body), TestContext.Current.CancellationToken);
+
+        return response.ApiCallDetails.HasSuccessfulStatusCode
+            ? response.Body
+            : throw new InvalidOperationException($"{method} {path} answered {response.ApiCallDetails.HttpStatusCode}: {response.Body}");
+    }
+
+    // Creates the index with the mapping, after deleting the index of an earlier run.
+    public static async Task CreateIndexAsync(ElasticsearchClient client, string index, string mapping)
+    {
+        await SendAsync(client, Transport.HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
+        await SendAsync(client, Transport.HttpMethod.PUT, $"/{index}", mapping);
+    }
+
+    public static Task<string> GetMappingAsync(ElasticsearchClient client, string index)
+        => SendAsync(client, Transport.HttpMethod.GET, $"/{index}/_mapping");
+}

@@ -58,10 +58,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         const string name = "read_only_key_dot_product";
 
         // An index as 0.3.1 created it.
-        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
-        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+        await elasticsearch.CreateDotProductIndexAsync(name);
 
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
         using var readOnlyStore = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
@@ -87,13 +84,10 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
     {
         const string name = "read_only_key_before_search";
 
-        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
-        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+        await elasticsearch.CreateDotProductIndexAsync(name);
 
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
-        var client = new CountingElasticsearchClient(elasticsearch.CreateClient(new ApiKey(key)));
+        var client = new CountingElasticsearchClient(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
         using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -110,10 +104,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
     {
         const string name = "read_only_key_granted";
 
-        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
-        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
-        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+        await elasticsearch.CreateDotProductIndexAsync(name);
 
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
         using var store = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
@@ -167,15 +158,6 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         public ReadOnlyMemory<float> Vector { get; set; }
     }
 
-    public sealed class DotProductRecord
-    {
-        [VectorStoreKey]
-        public string Key { get; set; } = "";
-
-        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
-        public ReadOnlyMemory<float> Vector { get; set; }
-    }
-
     public sealed class Record
     {
         [VectorStoreKey]
@@ -190,9 +172,20 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
     {
         private readonly ElasticsearchContainer _container = new ElasticsearchBuilder(ElasticsearchTestStore.Image).Build();
 
-        public async ValueTask InitializeAsync() => await _container.StartAsync();
+        // The client of the user of the container, for the requests that prepare the tests.
+        private ElasticsearchClient? _administrator;
 
-        public async ValueTask DisposeAsync() => await _container.DisposeAsync();
+        public async ValueTask InitializeAsync()
+        {
+            await _container.StartAsync();
+            _administrator = CreateClient();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _administrator?.ElasticsearchClientSettings.Dispose();
+            await _container.DisposeAsync();
+        }
 
         public ElasticsearchClient CreateClient(AuthorizationHeader? authentication = null)
         {
@@ -203,11 +196,16 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
             return new ElasticsearchClient(settings);
         }
 
-        public async Task<string> RequestAsync(Transport.HttpMethod method, string path, string? body = null)
+        // A request with the user of the container; a status that is not a success throws.
+        public Task<string> RequestAsync(Transport.HttpMethod method, string path, string? body = null)
+            => ElasticsearchRequests.SendAsync(_administrator ?? throw new InvalidOperationException("The container has not started."), method, path, body);
+
+        // An index as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 created it for DotProductSimilarity, holding one record.
+        public async Task CreateDotProductIndexAsync(string index)
         {
-            var client = CreateClient();
-            var response = await client.Transport.RequestAsync<StringResponse>(method, path, body is null ? null : PostData.String(body));
-            return response.Body;
+            await RequestAsync(Transport.HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
+            await RequestAsync(Transport.HttpMethod.PUT, $"/{index}", ElasticsearchRequests.DotProductIndex);
+            await RequestAsync(Transport.HttpMethod.PUT, $"/{index}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
         }
 
         // An API key whose only privilege is read on the index.

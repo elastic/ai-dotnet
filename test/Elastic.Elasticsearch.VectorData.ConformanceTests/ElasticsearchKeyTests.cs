@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
-using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -109,13 +108,12 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
         return collection;
     }
 
+    private const string Document = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
+
     // A document written without the connector, with the id.
-    private static Task<StringResponse> WriteDocumentAsync(string index, string id)
-        => ElasticsearchTestStore.Instance.Client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true",
-            PostData.String(/*lang=json,strict*/ """{"vector":[1,0,0,0]}"""),
-            Cancellation);
+    private static Task<string> WriteDocumentAsync(string index, string id)
+        => ElasticsearchRequests.SendAsync(
+            ElasticsearchTestStore.Instance.Client, Transport.HttpMethod.PUT, $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true", Document);
 
     public sealed class GuidRecord
     {

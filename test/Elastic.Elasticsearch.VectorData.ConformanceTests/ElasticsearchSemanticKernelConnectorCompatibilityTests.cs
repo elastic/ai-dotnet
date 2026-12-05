@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
-using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -103,7 +102,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         ], Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
 
-        Assert.Contains("\"similarity\":\"dot_product\"", await GetMappingAsync(collection.Name), StringComparison.Ordinal);
+        Assert.Contains("\"similarity\":\"dot_product\"", await ElasticsearchRequests.GetMappingAsync(ElasticsearchTestStore.Instance.Client, collection.Name), StringComparison.Ordinal);
 
         var results = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation);
 
@@ -117,7 +116,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         using var store = CreateVectorStore();
         var name = await CreateDynamicCollectionAsync(store, nameof(Index_kind_without_distance_function_creates_int8_hnsw), distanceFunction: null, IndexKind.Hnsw);
 
-        Assert.Contains("\"type\":\"int8_hnsw\"", await GetMappingAsync(name), StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"int8_hnsw\"", await ElasticsearchRequests.GetMappingAsync(ElasticsearchTestStore.Instance.Client, name), StringComparison.Ordinal);
     }
 
     // What 0.3.1 refused or got wrong keeps working: r => true, a filter on a Guid, a distance function without an index
@@ -178,24 +177,12 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
     }
 
-    private static async Task<string> GetMappingAsync(string index)
-        => (await ElasticsearchTestStore.Instance.Client.Transport.RequestAsync<StringResponse>(Transport.HttpMethod.GET, $"/{index}/_mapping", Cancellation)).Body;
-
     public sealed class VectorRecord
     {
         [VectorStoreKey]
         public string Key { get; set; } = "";
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
-        public ReadOnlyMemory<float> Vector { get; set; }
-    }
-
-    public sealed class DotProductRecord
-    {
-        [VectorStoreKey]
-        public string Key { get; set; } = "";
-
-        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }
     }
 

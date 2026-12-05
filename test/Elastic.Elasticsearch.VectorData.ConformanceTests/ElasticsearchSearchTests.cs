@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
-using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
 
@@ -161,11 +160,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(SearchAsync_scores_an_existing_dot_product_index));
         var client = ElasticsearchTestStore.Instance.Client;
-        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}",
-            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""), Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.DotProductIndex);
 
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
         await collection.UpsertAsync(
@@ -264,7 +259,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     public async Task SearchAsync_throws_NotSupportedException_for_an_unsupported_distance_function_before_any_request()
     {
         var name = fixture.TestStore.AdjustCollectionName("unsupported_function_missing_index");
-        await ElasticsearchTestStore.Instance.Client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        await ElasticsearchRequests.SendAsync(ElasticsearchTestStore.Instance.Client, Transport.HttpMethod.DELETE, $"/{name}?ignore_unavailable=true");
         var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
         using var collection = new ElasticsearchCollection<string, Record>(() => client, name, new()
         {
@@ -288,13 +283,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateIndexAsync(string similarity, string distanceFunction)
     {
         var name = fixture.TestStore.AdjustCollectionName($"mismatch_{similarity}_{distanceFunction}");
-        var client = ElasticsearchTestStore.Instance.Client;
-        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}",
-            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}""".Replace("SIMILARITY", similarity, StringComparison.Ordinal)),
-            Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(ElasticsearchTestStore.Instance.Client, name, ElasticsearchRequests.VectorIndex(similarity));
 
         VectorStoreCollectionDefinition definition = new()
         {
@@ -329,12 +318,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(1d, Math.Round((await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation)).Score!.Value, 2));
 
         // Recreated by hand with dot_product, the similarity of 0.3.1.
-        await client.Indices.DeleteAsync(name, Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}",
-            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""),
-            Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.DotProductIndex);
         await collection.EnsureCollectionExistsAsync(Cancellation);
         await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
@@ -351,18 +335,14 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(SearchAsync_reads_the_mapping_again_when_it_had_no_vector_field));
         var client = ElasticsearchTestStore.Instance.Client;
-        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT, $"/{name}", PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}"""), Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(client, name, TextIndex);
         using var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
 
         Assert.Empty(await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation));
 
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}/_mapping",
-            PostData.String(/*lang=json,strict*/ """{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}"""),
-            Cancellation);
+        // The field, as the mapping of an index of 0.3.1 has it.
+        var field = System.Text.Json.Nodes.JsonNode.Parse(ElasticsearchRequests.DotProductIndex)!["mappings"]!.ToJsonString();
+        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.PUT, $"/{name}/_mapping", field);
         await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
@@ -379,10 +359,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     public async Task SearchAsync_reads_the_mapping_again_when_the_dynamic_mapping_creates_the_vector_field(string distanceFunction)
     {
         var name = fixture.TestStore.AdjustCollectionName($"dynamic_vector_{distanceFunction}");
-        var client = ElasticsearchTestStore.Instance.Client;
-        await client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT, $"/{name}", PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}"""), Cancellation);
+        await ElasticsearchRequests.CreateIndexAsync(ElasticsearchTestStore.Instance.Client, name, TextIndex);
 
         // Elasticsearch maps an array of 128 to 4096 numbers as a dense_vector with cosine, and a shorter one as float.
         var vector = new ReadOnlyMemory<float>([1, .. new float[127]]);
@@ -421,13 +398,9 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(1d, Math.Round((await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation)).Score!.Value, 2));
 
         // Deleted by another process, so the collection gets a 404; then created again with dot_product, the similarity of 0.3.1.
-        await client.Indices.DeleteAsync(name, Cancellation);
+        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.DELETE, $"/{name}");
         await collection.EnsureCollectionDeletedAsync(Cancellation);
-        await client.Transport.RequestAsync<StringResponse>(
-            Transport.HttpMethod.PUT,
-            $"/{name}",
-            PostData.String(/*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}"""),
-            Cancellation);
+        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.PUT, $"/{name}", ElasticsearchRequests.DotProductIndex);
         await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
@@ -435,6 +408,9 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
 
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
+
+    // An index without a vector field, as one created before its documents.
+    private const string TextIndex = /*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}""";
 
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name)
     {
@@ -450,15 +426,6 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         await ElasticsearchTestStore.Instance.Client.Indices.RefreshAsync(collection.Name, Cancellation);
 
         return collection;
-    }
-
-    public sealed class DotProductRecord
-    {
-        [VectorStoreKey]
-        public string Key { get; set; } = "";
-
-        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
-        public ReadOnlyMemory<float> Vector { get; set; }
     }
 
     public sealed class Record
