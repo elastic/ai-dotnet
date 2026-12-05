@@ -22,18 +22,20 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     public async Task A_failed_read_of_the_mapping_is_read_again()
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_failed_read_of_the_mapping_is_read_again));
-        var client = new FailingOnceClient(ElasticsearchTestStore.Instance.Client, new InvalidOperationException("The first read fails."));
+        var failure = new InvalidOperationException("The first read fails.");
+        var client = new FailingOnceClient(ElasticsearchTestStore.Instance.Client, failure);
         using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
         await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
         var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
 
+        Assert.Same(failure, exception);
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
         Assert.Equal(2, client.Reads);
     }
@@ -47,16 +49,18 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         var store = ElasticsearchTestStore.Instance;
         await ElasticsearchRequests.CreateIndexAsync(store.Client, name, ElasticsearchRequests.DotProductIndex);
 
-        var client = new FailingOnceClient(store.Client, new TransportException("The service is unavailable."));
+        var failure = new TransportException("The service is unavailable.");
+        var client = new FailingOnceClient(store.Client, failure);
         using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
         await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await store.RefreshAsync(name);
 
-        await Assert.ThrowsAsync<VectorStoreException>(
+        var exception = await Assert.ThrowsAsync<VectorStoreException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
         var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
 
+        Assert.Same(failure, exception.InnerException);
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
         Assert.Equal(2, client.Reads);
     }
