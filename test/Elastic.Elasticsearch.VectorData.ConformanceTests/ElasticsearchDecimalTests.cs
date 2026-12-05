@@ -33,6 +33,14 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         Assert.Equal(["ten"], await GetKeysAsync(collection, r => r.Price > 9.5m));
     }
 
+    [Fact]
+    public async Task Contains_compares_numbers()
+    {
+        var collection = await CreateCollectionAsync(nameof(Contains_compares_numbers), compatibility: false);
+
+        Assert.Equal(["two_digits"], await GetKeysAsync(collection, r => Prices.Contains(r.Price)));
+    }
+
     // With SemanticKernelConnectorCompatibility a new index keeps the keyword mapping of 0.3.1.
     [Fact]
     public async Task Compatibility_keeps_the_keyword_mapping()
@@ -42,6 +50,51 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         Assert.Contains("\"price\":{\"type\":\"keyword\"}", await GetMappingAsync(collection.Name), StringComparison.Ordinal);
     }
 
+    // An index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 maps a decimal as keyword, which compares text: 8.5 does not
+    // find 8.50, and 10 is less than 9.5. A comparison throws, with SemanticKernelConnectorCompatibility as in 0.3.1, and without it
+    // after the collection reads the mapping.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Comparisons_on_a_keyword_decimal_throw_NotSupportedException(bool compatibility)
+    {
+        var name = (await CreateCollectionAsync($"keyword_decimal_{compatibility}", compatibility: true)).Name;
+        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility })
+            .GetCollection<string, Record>(name);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price > 9.5m));
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
+    }
+
+    // SemanticKernelConnectorCompatibility refuses a comparison on a decimal also where the index maps it as double, as 0.3.1 did.
+    [Fact]
+    public async Task Compatibility_refuses_comparisons_on_a_double_decimal()
+    {
+        var name = (await CreateCollectionAsync(nameof(Compatibility_refuses_comparisons_on_a_double_decimal), compatibility: false)).Name;
+        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = true })
+            .GetCollection<string, Record>(name);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
+    }
+
+    // The collection reads the mapping for a filter that compares a decimal only.
+    [Fact]
+    public async Task The_mapping_is_read_for_a_comparison_on_a_decimal_only()
+    {
+        var name = (await CreateCollectionAsync(nameof(The_mapping_is_read_for_a_comparison_on_a_decimal_only), compatibility: false)).Name;
+        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+
+        Assert.Equal(["ten"], await GetKeysAsync(collection, r => r.Name == "ten"));
+        Assert.Equal(0, client.Reads);
+
+        Assert.Equal(["two_digits"], await GetKeysAsync(collection, r => r.Price == 8.5m));
+        Assert.Equal(1, client.Reads);
+    }
+
+    private static readonly decimal[] Prices = [8.5m];
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name, bool compatibility)
     {
         var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility });
@@ -50,8 +103,8 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         await collection.EnsureCollectionExistsAsync(Cancellation);
         await collection.UpsertAsync(
         [
-            new Record { Key = "two_digits", Price = 8.50m, Vector = new float[] { 1, 0, 0, 0 } },
-            new Record { Key = "ten", Price = 10.0m, Vector = new float[] { 0, 1, 0, 0 } },
+            new Record { Key = "two_digits", Name = "two_digits", Price = 8.50m, Vector = new float[] { 1, 0, 0, 0 } },
+            new Record { Key = "ten", Name = "ten", Price = 10.0m, Vector = new float[] { 0, 1, 0, 0 } },
         ], Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
         return collection;
@@ -67,6 +120,9 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
     {
         [VectorStoreKey]
         public string Key { get; set; } = "";
+
+        [VectorStoreData(IsIndexed = true)]
+        public string Name { get; set; } = "";
 
         [VectorStoreData(IsIndexed = true)]
         public decimal Price { get; set; }

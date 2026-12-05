@@ -57,13 +57,16 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   `int8_hnsw`.
 - A `decimal` data property is a `double` in a new index instead of a `keyword`, so a filter compares numbers: `8.5` and
   `8.50` are equal, and `10` is greater than `9.5`. Two values that differ only after 15 to 17 significant digits are
-  equal in a filter. An existing index keeps its mapping.
+  equal in a filter. An existing index keeps its mapping: a filter that compares a `decimal` reads the mapping, and
+  throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, or where the key
+  cannot read the mapping, which needs the privilege `view_index_metadata`.
 
 To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
 `SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or `ElasticsearchCollectionOptions`.
-What 0.3.1 refused or got wrong keeps working with it: the filters `r => true`, on dates, times, `decimal` and `Guid`, and
-`Any` with `Contains`; a distance function without an index kind; the distance functions 0.3.1 did not support; and a
-search that asks for more than 10 records.
+What 0.3.1 refused or got wrong keeps working with it: the filters `r => true`, on dates, times and `Guid`, and `Any`
+with `Contains`; a distance function without an index kind; the distance functions 0.3.1 did not support; and a search
+that asks for more than 10 records. A filter that compares a `decimal` throws `NotSupportedException` with it, as in
+0.3.1, whose `keyword` field compares text.
 
 ## Overview
 

@@ -20,11 +20,20 @@ internal sealed class ElasticsearchFilterTranslator :
     FilterTranslatorBase
 {
     private readonly IElasticsearchClientSettings _elasticsearchClientSettings;
+    private readonly bool _semanticKernelConnectorCompatibility;
+    private readonly List<PropertyModel> _decimalProperties = [];
 
-    public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings)
+    public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings, bool semanticKernelConnectorCompatibility)
     {
         _elasticsearchClientSettings = elasticsearchClientSettings;
+        _semanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility;
     }
+
+    /// <summary>
+    /// Gets the decimal properties the filter compares with a value. A filter compares a decimal as a number, which takes a double
+    /// field, so the collection checks the mapping of the index for them before the request.
+    /// </summary>
+    public IReadOnlyCollection<PropertyModel> DecimalProperties => _decimalProperties;
 
     public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
     {
@@ -55,7 +64,7 @@ internal sealed class ElasticsearchFilterTranslator :
             UnaryExpression { NodeType: ExpressionType.Not } not => TranslateNot(not.Operand),
 
             // Special handling for bool constant as the filter expression (r => r.Bool)
-            { } when node.Type == typeof(bool) && TryBindProperty(node, out var property) => GenerateEqual(property.StorageName, value: true),
+            { } when node.Type == typeof(bool) && TryBindProperty(node, out var property) => GenerateEqual(property, value: true),
 
             // r => true: every record.
             ConstantExpression { Value: true } => new MatchAllQuery(),
@@ -74,17 +83,19 @@ internal sealed class ElasticsearchFilterTranslator :
     private Query TranslateEqual(Expression left, Expression right, bool negated = false)
     {
         return TryBindProperty(left, out var property) && right is ConstantExpression { Value: var rightConstant }
-            ? GenerateEqual(property.StorageName, rightConstant, negated)
+            ? GenerateEqual(property, rightConstant, negated)
             : TryBindProperty(right, out property) && left is ConstantExpression { Value: var leftConstant }
-                ? GenerateEqual(property.StorageName, leftConstant, negated)
+                ? GenerateEqual(property, leftConstant, negated)
                 : throw new NotSupportedException("Invalid equality/comparison.");
     }
 
-    private Query GenerateEqual(string propertyStorageName, object? value, bool negated = false)
+    private Query GenerateEqual(PropertyModel property, object? value, bool negated = false)
     {
+        CompareDecimal(property, value);
+
         Query coreQuery = value is null
-            ? new BoolQuery { MustNot = [ new ExistsQuery(propertyStorageName) ] }
-            : new TermQuery(propertyStorageName, ToFieldValue(value));
+            ? new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] }
+            : new TermQuery(property.StorageName, ToFieldValue(value));
 
         return negated
             ? new BoolQuery { MustNot = [coreQuery] }
@@ -94,23 +105,25 @@ internal sealed class ElasticsearchFilterTranslator :
     private Query TranslateComparison(BinaryExpression comparison)
     {
         return TryBindProperty(comparison.Left, out var property) && comparison.Right is ConstantExpression { Value: var rightConstant }
-            ? GenerateComparison(comparison.NodeType, property.StorageName, rightConstant)
+            ? GenerateComparison(comparison.NodeType, property, rightConstant)
             : TryBindProperty(comparison.Right, out property) && comparison.Left is ConstantExpression { Value: var leftConstant }
-                ? GenerateComparison(comparison.NodeType, property.StorageName, leftConstant)
+                ? GenerateComparison(comparison.NodeType, property, leftConstant)
                 : throw new NotSupportedException("Comparison expression not supported by Elasticsearch.");
     }
 
-    private static Query GenerateComparison(ExpressionType nodeType, string propertyStorageName, object? value)
+    private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)
     {
+        CompareDecimal(property, value);
+
         // A date with milliseconds, or Elasticsearch rounds the bound to the end of its second.
         value = DateText(value) ?? value;
 
         return nodeType switch
         {
-            ExpressionType.GreaterThan => new UntypedRangeQuery(propertyStorageName) { Gt = value },
-            ExpressionType.GreaterThanOrEqual => new UntypedRangeQuery(propertyStorageName) { Gte = value },
-            ExpressionType.LessThan => new UntypedRangeQuery(propertyStorageName) { Lt = value },
-            ExpressionType.LessThanOrEqual => new UntypedRangeQuery(propertyStorageName) { Lte = value },
+            ExpressionType.GreaterThan => new UntypedRangeQuery(property.StorageName) { Gt = value },
+            ExpressionType.GreaterThanOrEqual => new UntypedRangeQuery(property.StorageName) { Gte = value },
+            ExpressionType.LessThan => new UntypedRangeQuery(property.StorageName) { Lt = value },
+            ExpressionType.LessThanOrEqual => new UntypedRangeQuery(property.StorageName) { Lte = value },
 
             _ => throw new InvalidOperationException("Unreachable")
         };
@@ -232,10 +245,36 @@ internal sealed class ElasticsearchFilterTranslator :
 
             foreach (var element in elements)
             {
+                CompareDecimal(property, element);
                 values.Add(ToFieldValue(element));
             }
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
+        }
+    }
+
+    /// <summary>
+    /// Notes a comparison of a decimal property with a value. SemanticKernelConnectorCompatibility refuses it, as
+    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, since 0.3.1 maps a decimal as keyword, which compares text.
+    /// </summary>
+    private void CompareDecimal(PropertyModel property, object? value)
+    {
+        if (value is null || (Nullable.GetUnderlyingType(property.Type) ?? property.Type) != typeof(decimal))
+        {
+            return;
+        }
+
+        if (_semanticKernelConnectorCompatibility)
+        {
+            throw new NotSupportedException(
+                $"A filter cannot compare the decimal property '{property.ModelName}' with SemanticKernelConnectorCompatibility, as in " +
+                "Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, which maps a decimal as keyword: keyword compares text, so 8.5 " +
+                "does not find 8.50, and 10 is less than 9.5.");
+        }
+
+        if (!_decimalProperties.Contains(property))
+        {
+            _decimalProperties.Add(property);
         }
     }
 

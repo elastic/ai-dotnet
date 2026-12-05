@@ -18,10 +18,10 @@ internal sealed class CountingElasticsearchClient(ElasticsearchClient client) : 
 
     public int Searches { get; private set; }
 
-    public override Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+    public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
     {
         Reads++;
-        return base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
+        return base.GetMappingPropertiesAsync(indexName, cancellationToken);
     }
 
     public override Task<IReadOnlyCollection<Hit<JsonObject>>> SearchAsync(

@@ -129,6 +129,44 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
+    // A comparison on a decimal needs the mapping, which tells a double of this version from the keyword of 0.3.1.
+    [Fact]
+    public async Task A_comparison_on_a_decimal_with_a_read_only_key_throws_NotSupportedException()
+    {
+        const string name = "read_only_key_decimal";
+
+        // The collection, with the user of the container: the index maps the decimal as double.
+        using (var store = new ElasticsearchVectorStore(elasticsearch.CreateClient(), ownsClient: true))
+        {
+            var collection = store.GetCollection<string, DecimalRecord>(name);
+            await collection.EnsureCollectionDeletedAsync(Cancellation);
+            await collection.EnsureCollectionExistsAsync(Cancellation);
+            await collection.UpsertAsync(new DecimalRecord { Key = "two_digits", Price = 8.50m, Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+            await elasticsearch.RequestAsync(Transport.HttpMethod.POST, $"/{name}/_refresh");
+        }
+
+        var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
+        using var readOnlyStore = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
+        var readOnly = readOnlyStore.GetCollection<string, DecimalRecord>(name);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => readOnly.GetAsync(r => r.Price == 8.5m, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
+    }
+
+    public sealed class DecimalRecord
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreData(IsIndexed = true)]
+        public decimal Price { get; set; }
+
+        [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
     public sealed class DotProductRecord
     {
         [VectorStoreKey]

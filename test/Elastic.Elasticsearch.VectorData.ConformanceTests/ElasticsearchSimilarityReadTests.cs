@@ -143,10 +143,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     // Every read of the mapping takes a while before it answers.
     private sealed class SlowClient(ElasticsearchClient client, TimeSpan delay) : MockableElasticsearchClient(client, ownsClient: false)
     {
-        public override async Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override async Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
         {
             await Task.Delay(delay, cancellationToken);
-            return await base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
+            return await base.GetMappingPropertiesAsync(indexName, cancellationToken);
         }
     }
 
@@ -155,10 +155,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         public int Reads { get; private set; }
 
-        public override Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
             => ++Reads == 1
-                ? Task.FromResult<IReadOnlyDictionary<string, DenseVectorSimilarity?>>(new Dictionary<string, DenseVectorSimilarity?>())
-                : base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
+                ? Task.FromResult<IReadOnlyDictionary<string, IProperty>>(new Dictionary<string, IProperty>())
+                : base.GetMappingPropertiesAsync(indexName, cancellationToken);
     }
 
     // The first read of the mapping throws an exception that is not a transport exception, as a bug or a broken response can.
@@ -166,9 +166,9 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         public int Reads { get; private set; }
 
-        public override Task<IReadOnlyDictionary<string, DenseVectorSimilarity?>> GetVectorSimilaritiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
+        public override Task<IReadOnlyDictionary<string, IProperty>> GetMappingPropertiesAsync(IndexName indexName, CancellationToken cancellationToken = default)
             => ++Reads == 1
                 ? throw exception
-                : base.GetVectorSimilaritiesAsync(indexName, cancellationToken);
+                : base.GetMappingPropertiesAsync(indexName, cancellationToken);
     }
 }
