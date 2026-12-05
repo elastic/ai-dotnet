@@ -156,7 +156,50 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     [Theory]
     [InlineData("l2_norm", DistanceFunction.CosineSimilarity)]
     [InlineData("cosine", DistanceFunction.EuclideanDistance)]
+    [InlineData("max_inner_product", DistanceFunction.CosineSimilarity)]
+    [InlineData("max_inner_product", DistanceFunction.CosineDistance)]
+    [InlineData("cosine", DistanceFunction.DotProductSimilarity)]
+    [InlineData("cosine", DistanceFunction.NegativeDotProductSimilarity)]
+    [InlineData("l2_norm", DistanceFunction.DotProductSimilarity)]
     public async Task SearchAsync_throws_for_an_index_similarity_the_distance_function_cannot_score(string similarity, string distanceFunction)
+    {
+        var collection = await CreateIndexAsync(similarity, distanceFunction);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains(similarity, exception.Message, StringComparison.Ordinal);
+        Assert.Contains(distanceFunction, exception.Message, StringComparison.Ordinal);
+    }
+
+    // The pairs that score right, as Elasticsearch scores them: cosine and dot_product, whose vectors are unit-length, for the
+    // cosine functions; dot_product and max_inner_product for the dot product functions.
+    [Theory]
+    [InlineData("dot_product", DistanceFunction.CosineSimilarity, 1d)]
+    [InlineData("dot_product", DistanceFunction.CosineDistance, 0d)]
+    [InlineData("dot_product", DistanceFunction.NegativeDotProductSimilarity, -1d)]
+    [InlineData("max_inner_product", DistanceFunction.NegativeDotProductSimilarity, -1d)]
+    public async Task SearchAsync_scores_an_index_similarity_the_distance_function_takes(string similarity, string distanceFunction, double score)
+    {
+        var collection = await CreateIndexAsync(similarity, distanceFunction);
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(score, Math.Round(result.Score!.Value, 2));
+    }
+
+    // A distance function Elasticsearch has no similarity for throws NotSupportedException also on an index that exists.
+    [Fact]
+    public async Task SearchAsync_throws_NotSupportedException_for_an_unsupported_distance_function_on_an_existing_index()
+    {
+        var collection = await CreateIndexAsync("cosine", DistanceFunction.ManhattanDistance);
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
+    // An index created by hand with a similarity, and a dynamic collection on it with a distance function.
+    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateIndexAsync(string similarity, string distanceFunction)
     {
         var name = fixture.TestStore.AdjustCollectionName($"mismatch_{similarity}_{distanceFunction}");
         var client = ElasticsearchTestStore.Instance.Client;
@@ -175,19 +218,14 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
                 new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 4) { DistanceFunction = distanceFunction, IndexKind = IndexKind.Flat }
             ]
         };
-        using var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, definition);
+        var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, definition);
         await collection.UpsertAsync(
         [
             new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = new ReadOnlyMemory<float>([1, 0, 0, 0]) },
             new Dictionary<string, object?> { ["Key"] = "opposite", ["Vector"] = new ReadOnlyMemory<float>([-1, 0, 0, 0]) },
         ], Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
-
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
-
-        Assert.Contains(similarity, exception.Message, StringComparison.Ordinal);
-        Assert.Contains(distanceFunction, exception.Message, StringComparison.Ordinal);
+        return collection;
     }
 
     // The collection keeps the similarity it read from the mapping; EnsureCollectionExistsAsync reads it again, also when the index

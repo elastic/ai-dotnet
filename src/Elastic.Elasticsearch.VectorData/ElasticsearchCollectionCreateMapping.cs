@@ -203,18 +203,35 @@ internal static class ElasticsearchCollectionCreateMapping
     }
 
     /// <summary>
-    /// Throws when the similarity of the index belongs to another family than the distance function of the vector property:
-    /// a Euclidean distance on an angular similarity, or an angular one on <c>l2_norm</c>. The score of a hit cannot then be the
-    /// value of the distance function, and the order of the hits is not the one the function gives.
+    /// Throws when the similarity of the index is not one the distance function of the vector property can score: the cosine
+    /// functions take cosine and dot_product, whose vectors are unit-length; the dot product functions take dot_product and
+    /// max_inner_product; the Euclidean functions take l2_norm. A distance function Elasticsearch has no similarity for throws
+    /// <see cref="NotSupportedException"/>, also on an index that exists.
     /// </summary>
     /// <param name="indexName">The name of the index.</param>
     /// <param name="vectorProperty">The vector property the search runs on.</param>
     /// <param name="similarity">The similarity of the field in the index.</param>
     /// <exception cref="InvalidOperationException">Thrown if the distance function cannot score the similarity.</exception>
+    /// <exception cref="NotSupportedException">Thrown if Elasticsearch has no similarity for the distance function.</exception>
     public static void EnsureDistanceFunctionScoresSimilarity(string indexName, VectorPropertyModel vectorProperty, DenseVectorSimilarity similarity)
     {
-        var euclidean = vectorProperty.DistanceFunction is DistanceFunction.EuclideanDistance or DistanceFunction.EuclideanSquaredDistance;
-        if (euclidean == (similarity == DenseVectorSimilarity.L2Norm))
+        const string maxInnerProductSimilarity = "max_inner_product";
+
+        // The similarity the connector creates for the function, or NotSupportedException.
+        _ = GetSimilarityFunction(vectorProperty);
+
+        var takes = vectorProperty.DistanceFunction switch
+        {
+            null or DistanceFunction.CosineSimilarity or DistanceFunction.CosineDistance
+                => similarity is DenseVectorSimilarity.Cosine or DenseVectorSimilarity.DotProduct,
+            DistanceFunction.DotProductSimilarity or DistanceFunction.NegativeDotProductSimilarity or maxInnerProductSimilarity
+                => similarity is DenseVectorSimilarity.DotProduct or DenseVectorSimilarity.MaxInnerProduct,
+            DistanceFunction.EuclideanDistance or DistanceFunction.EuclideanSquaredDistance
+                => similarity is DenseVectorSimilarity.L2Norm,
+            _ => false
+        };
+
+        if (takes)
         {
             return;
         }
@@ -231,6 +248,6 @@ internal static class ElasticsearchCollectionCreateMapping
         throw new InvalidOperationException(
             $"The index '{indexName}' has the similarity '{name}' for '{vectorProperty.StorageName}', which the distance function " +
             $"'{vectorProperty.DistanceFunction ?? DistanceFunction.CosineSimilarity}' of '{vectorProperty.ModelName}' cannot score. Set a distance function " +
-            "of the same family as the similarity, or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
+            "that scores the similarity, or set SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
     }
 }
