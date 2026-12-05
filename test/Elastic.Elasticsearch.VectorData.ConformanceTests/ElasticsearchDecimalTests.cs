@@ -63,20 +63,27 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
     }
 
-    // SemanticKernelConnectorCompatibility compares a decimal as 0.3.1 did on its keyword field: an equality and Contains throw,
-    // and an ordering compares text, so 10.0 is not greater than 9.5, and both 8.50 and 10.0 are at most 9.5. The same filters on
-    // 0.3.1 give the same results.
+    // SemanticKernelConnectorCompatibility compares a decimal as 0.3.1 did on its keyword field: an equality and Contains throw the
+    // exception of 0.3.1, with its message, and an ordering compares text, so 10.0 is not greater than 9.5, and both 8.50 and 10.0
+    // are at most 9.5. The same filters on 0.3.1 give the same results.
     [Fact]
     public async Task Compatibility_compares_a_keyword_decimal_as_0_3_1()
     {
         var collection = await CreateCollectionAsync(nameof(Compatibility_compares_a_keyword_decimal_as_0_3_1), compatibility: true);
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price != 8.5m));
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
+        foreach (var filter in new System.Linq.Expressions.Expression<Func<Record, bool>>[] { r => r.Price == 8.5m, r => r.Price != 8.5m, r => Prices.Contains(r.Price) })
+        {
+            var exception = await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, filter));
+
+            Assert.Equal(DecimalMessageOf031, exception.Message);
+        }
+
         Assert.Empty(await GetKeysAsync(collection, r => r.Price > 9.5m));
         Assert.Equal(["ten", "two_digits"], await GetKeysAsync(collection, r => r.Price <= 9.5m));
     }
+
+    // The message of the exception 0.3.1 threw for an equality or Contains on a decimal.
+    private const string DecimalMessageOf031 = "Unsupported value type 'Decimal'.";
 
     // SemanticKernelConnectorCompatibility refuses a comparison on a decimal also where the index maps it as double, as 0.3.1 did.
     [Fact]
@@ -86,7 +93,9 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = true })
             .GetCollection<string, Record>(name);
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
+
+        Assert.Equal(DecimalMessageOf031, exception.Message);
     }
 
     // The collection reads the mapping for a filter that compares a decimal only.

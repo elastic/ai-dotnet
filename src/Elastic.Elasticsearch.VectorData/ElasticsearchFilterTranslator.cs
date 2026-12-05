@@ -290,10 +290,8 @@ internal sealed class ElasticsearchFilterTranslator :
                 return;
             }
 
-            throw new NotSupportedException(
-                $"A filter cannot compare the decimal property '{property.ModelName}' for equality with SemanticKernelConnectorCompatibility, " +
-                "as in Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, which maps a decimal as keyword: keyword compares text, " +
-                "so 8.5 does not find 8.50.");
+            // The exception and the message of 0.3.1, whose request could not take a decimal value.
+            throw new NotSupportedException("Unsupported value type 'Decimal'.");
         }
 
         if (!_decimalProperties.Contains(property))
