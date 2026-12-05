@@ -43,6 +43,17 @@ internal static class ElasticsearchRequests
     public static Task<string> GetMappingAsync(ElasticsearchClient client, string index)
         => SendAsync(client, Transport.HttpMethod.GET, $"/{index}/_mapping");
 
+    // A document whose vector is the first unit vector of 4 dimensions.
+    public const string UnitVectorDocument = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
+
+    // Writes a document by hand, which searches find at once.
+    public static Task<string> WriteDocumentAsync(ElasticsearchClient client, string index, string id, string document = UnitVectorDocument)
+        => SendAsync(client, Transport.HttpMethod.PUT, $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true", document);
+
+    // Makes the writes of the connector visible to searches.
+    public static Task<string> RefreshAsync(ElasticsearchClient client, string index)
+        => SendAsync(client, Transport.HttpMethod.POST, $"/{index}/_refresh");
+
     // The response of a read of field mappings in an index that has none of the fields, as before the first document.
     public static string FieldMappingsWithoutFields(string index)
         => /*lang=json,strict*/ $$$$"""{"{{{{index}}}}":{"mappings":{}}}""";

@@ -197,7 +197,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
             new DotProductRecord { Key = "orthogonal", Vector = new float[] { 0, 1, 0, 0 } },
             new DotProductRecord { Key = "opposite", Vector = new float[] { -1, 0, 0, 0 } },
         ], Cancellation);
-        await client.Indices.RefreshAsync(name, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
         var results = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 3, cancellationToken: Cancellation).ToListAsync(Cancellation);
 
@@ -459,7 +459,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         await collection.UpsertAsync(records, Cancellation);
 
         // Not WaitForDataAsync: it waits for a search that returns every record, which is what the tests check.
-        await ElasticsearchTestStore.Instance.Client.Indices.RefreshAsync(collection.Name, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
 
         return collection;
     }

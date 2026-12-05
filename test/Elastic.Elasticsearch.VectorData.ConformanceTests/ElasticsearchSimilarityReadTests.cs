@@ -24,10 +24,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_failed_read_of_the_mapping_is_read_again));
         var failure = new InvalidOperationException("The first read fails.");
         var client = new FailingOnceClient(ElasticsearchTestStore.Instance.Client, failure);
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
-        await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -51,8 +51,8 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
 
         var failure = new TransportException("The service is unavailable.");
         var client = new FailingOnceClient(store.Client, failure);
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
-        await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await store.RefreshAsync(name);
 
         var exception = await Assert.ThrowsAsync<VectorStoreException>(
@@ -71,10 +71,10 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_search_cancelled_during_the_read_of_the_mapping_stops_at_once));
         var client = new SlowClient(ElasticsearchTestStore.Instance.Client, TimeSpan.FromSeconds(30));
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
-        await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await collection.UpsertAsync(new DotProductRecord { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(name);
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
@@ -93,7 +93,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_scores_by_its_similarity));
         var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
         await CreateIndexByHandAsync(name, "dot_product");
 
         var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
@@ -108,7 +108,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_is_checked));
         var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
         await CreateIndexByHandAsync(name, "cosine");
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -123,16 +123,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
     {
         var client = ElasticsearchTestStore.Instance.Client;
         await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.VectorIndex(similarity));
-        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
-    }
-
-    public sealed class Record
-    {
-        [VectorStoreKey]
-        public string Key { get; set; } = "";
-
-        [VectorStoreVector(4, DistanceFunction = DistanceFunction.DotProductSimilarity, IndexKind = IndexKind.Flat)]
-        public ReadOnlyMemory<float> Vector { get; set; }
+        await ElasticsearchRequests.WriteDocumentAsync(client, name, "same");
     }
 
     // Every read of the mapping takes a while before it answers.

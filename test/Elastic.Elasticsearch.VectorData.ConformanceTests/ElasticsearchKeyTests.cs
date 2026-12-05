@@ -141,12 +141,10 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
         return collection;
     }
 
-    private const string Document = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
 
     // A document written without the connector, with the id.
     private static Task<string> WriteDocumentAsync(string index, string id)
-        => ElasticsearchRequests.SendAsync(
-            ElasticsearchTestStore.Instance.Client, Transport.HttpMethod.PUT, $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true", Document);
+        => ElasticsearchRequests.WriteDocumentAsync(ElasticsearchTestStore.Instance.Client, index, id);
 
     public sealed class GuidRecord
     {

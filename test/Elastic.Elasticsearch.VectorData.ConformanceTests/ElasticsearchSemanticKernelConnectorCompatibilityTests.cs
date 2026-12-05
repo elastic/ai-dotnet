@@ -163,7 +163,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
     {
         using var store = CreateVectorStore();
         var name = await CreateDynamicCollectionAsync(store, $"refused_{distanceFunction}", distanceFunction, IndexKind.Flat);
-        await ElasticsearchRequests.SendAsync(ElasticsearchTestStore.Instance.Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", Document);
+        await ElasticsearchRequests.WriteDocumentAsync(ElasticsearchTestStore.Instance.Client, name, "same");
         VectorStoreCollectionDefinition definition = new()
         {
             Properties =
@@ -187,7 +187,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         var name = fixture.TestStore.AdjustCollectionName(nameof(An_unsupported_distance_function_on_an_existing_index_returns_the_score));
         var client = ElasticsearchTestStore.Instance.Client;
         await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.VectorIndex("cosine"));
-        await ElasticsearchRequests.SendAsync(client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", Document);
+        await ElasticsearchRequests.WriteDocumentAsync(client, name, "same");
         VectorStoreCollectionDefinition definition = new()
         {
             Properties =
@@ -205,7 +205,6 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
-    private const string Document = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
 
     private static ElasticsearchVectorStore CreateVectorStore()
         => ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = true });

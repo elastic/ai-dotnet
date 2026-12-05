@@ -53,7 +53,7 @@ internal sealed class ElasticsearchTestStore : TestStore
 #pragma warning restore CA1308
 
     // Elasticsearch makes writes and deletes visible to searches at the next refresh.
-    public Task RefreshAsync(string index) => Client.Indices.RefreshAsync(index);
+    public Task RefreshAsync(string index) => ElasticsearchRequests.RefreshAsync(Client, index);
 
     // Refresh the index first, or the wait can count records that are deleted and miss records that are written.
     public override async Task WaitForDataAsync<TKey, TRecord>(

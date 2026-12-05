@@ -75,7 +75,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         var name = fixture.TestStore.AdjustCollectionName($"dynamic_float_{compatibility}");
         await ElasticsearchRequests.CreateIndexAsync(Client, name, TextIndex);
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+        await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same");
         var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility })
             .GetDynamicCollection(name, Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4));
 
@@ -260,7 +260,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
         var first = await collection.SearchAsync(Vector(4, 1, 0), top: 2, cancellationToken: Cancellation).SingleAsync(Cancellation);
         await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_b/_mapping", VectorField("max_inner_product"));
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_b/_doc/other?refresh=true", /*lang=json,strict*/ """{"vector":[0.6,0.8,0,0]}""");
+        await ElasticsearchRequests.WriteDocumentAsync(Client, $"{alias}_b", "other", /*lang=json,strict*/ """{"vector":[0.6,0.8,0,0]}""");
 
         Assert.Equal(1d, Math.Round(first.Score!.Value, 2));
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -293,7 +293,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         foreach (var (index, type, price) in new[] { ("a", "double", "8.5"), ("b", "keyword", "10.0") })
         {
             await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_{index}", /*lang=json,strict*/ """{"mappings":{"properties":{"price":{"type":"TYPE"}}}}""".Replace("TYPE", type, StringComparison.Ordinal));
-            await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_{index}/_doc/{index}?refresh=true", "{\"price\":" + price + "}");
+            await ElasticsearchRequests.WriteDocumentAsync(Client, $"{alias}_{index}", index, "{\"price\":" + price + "}");
             await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_{index}/_alias/{alias}");
         }
 
@@ -462,7 +462,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         await ElasticsearchRequests.CreateIndexAsync(Client, name, TextIndex);
         if (price is not null)
         {
-            await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", "{\"price\":" + price + "}");
+            await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same", "{\"price\":" + price + "}");
         }
 
         var client = new CountingElasticsearchClient(Client);
@@ -635,7 +635,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
             .Replace("ELEMENT", elementType, StringComparison.Ordinal)
             .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
         await ElasticsearchRequests.CreateIndexAsync(Client, name, mapping);
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,2,3,4]}""");
+        await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same", /*lang=json,strict*/ """{"vector":[1,2,3,4]}""");
         return fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, Definition(distanceFunction, IndexKind.Flat, dimensions: 4));
     }
 
@@ -644,7 +644,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         name = fixture.TestStore.AdjustCollectionName(name);
         await ElasticsearchRequests.CreateIndexAsync(Client, name, ElasticsearchRequests.VectorIndex(similarity));
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/{record.Key}?refresh=true", $$"""{"vector":[{{string.Join(",", record.Vector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))}}]}""");
+        await ElasticsearchRequests.WriteDocumentAsync(Client, name, record.Key, $$"""{"vector":[{{string.Join(",", record.Vector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))}}]}""");
         if (alias is not null)
         {
             await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_alias/{alias}");

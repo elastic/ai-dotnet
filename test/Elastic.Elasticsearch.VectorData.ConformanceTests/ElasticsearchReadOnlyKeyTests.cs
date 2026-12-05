@@ -42,7 +42,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
             await collection.EnsureCollectionDeletedAsync(Cancellation);
             await collection.EnsureCollectionExistsAsync(Cancellation);
             await collection.UpsertAsync(new Record { Key = "same", Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
-            await elasticsearch.RequestAsync(Transport.HttpMethod.POST, $"/{name}/_refresh");
+            await elasticsearch.RefreshAsync(name);
         }
 
         // The searches, with a key that has the privilege read on the index only.
@@ -157,7 +157,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
             await collection.EnsureCollectionDeletedAsync(Cancellation);
             await collection.EnsureCollectionExistsAsync(Cancellation);
             await collection.UpsertAsync(new DecimalRecord { Key = "two_digits", Price = 8.50m, Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
-            await elasticsearch.RequestAsync(Transport.HttpMethod.POST, $"/{name}/_refresh");
+            await elasticsearch.RefreshAsync(name);
         }
 
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
@@ -280,14 +280,19 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
 
         // A request with the user of the container; a status that is not a success throws.
         public Task<string> RequestAsync(Transport.HttpMethod method, string path, string? body = null)
-            => ElasticsearchRequests.SendAsync(_administrator ?? throw new InvalidOperationException("The container has not started."), method, path, body);
+            => ElasticsearchRequests.SendAsync(Administrator, method, path, body);
+
+        // Makes the writes of the connector visible to searches.
+        public Task<string> RefreshAsync(string index) => ElasticsearchRequests.RefreshAsync(Administrator, index);
+
+        private ElasticsearchClient Administrator => _administrator ?? throw new InvalidOperationException("The container has not started.");
 
         // An index as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 created it for DotProductSimilarity, holding one record.
         public async Task CreateDotProductIndexAsync(string index)
         {
             await RequestAsync(Transport.HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
             await RequestAsync(Transport.HttpMethod.PUT, $"/{index}", ElasticsearchRequests.DotProductIndex);
-            await RequestAsync(Transport.HttpMethod.PUT, $"/{index}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+            await ElasticsearchRequests.WriteDocumentAsync(Administrator, index, "same");
         }
 
         // An API key whose only privilege is read on the index.
