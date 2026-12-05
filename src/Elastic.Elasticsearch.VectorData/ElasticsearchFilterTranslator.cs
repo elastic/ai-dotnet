@@ -181,9 +181,13 @@ internal sealed class ElasticsearchFilterTranslator :
 
         var elements = (values switch
         {
-            NewArrayExpression newArray => newArray.Expressions.Select(e => e is ConstantExpression { Value: var value }
+            NewArrayExpression { NodeType: ExpressionType.NewArrayInit } newArray => newArray.Expressions.Select(e => e is ConstantExpression { Value: var value }
                 ? value
                 : throw new NotSupportedException("Inline array elements must be constants.")),
+
+            // new int[2] holds default values, and the expression holds only its length.
+            NewArrayExpression => throw new NotSupportedException(
+                "Any with Contains over an array created with its length, such as new int[2], is not supported: create the array with its values."),
             ConstantExpression { Value: IEnumerable enumerable and not string } => enumerable.Cast<object?>(),
             _ => throw new NotSupportedException("Unsupported method call: Enumerable.Any.")
         }).ToList();

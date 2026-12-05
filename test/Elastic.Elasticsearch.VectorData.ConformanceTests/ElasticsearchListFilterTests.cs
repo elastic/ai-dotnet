@@ -174,6 +174,19 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
     private static readonly string?[] ValuesWithNull = ["a", null];
 
+    // An array created with its length, as new int[2], holds default values, and the expression holds only its length: Any
+    // throws instead of sending the length as a value.
+    [Fact]
+    public async Task Any_with_an_array_created_with_its_length_throws_NotSupportedException()
+    {
+        var collection = await CreateCollectionAsync();
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Ints.Any(x => new int[2].Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Strings.Any(x => new string[1].Contains(x)), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>("listfilters");
