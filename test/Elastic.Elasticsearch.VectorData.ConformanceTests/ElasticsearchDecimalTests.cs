@@ -50,20 +50,32 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
     }
 
     // An index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 maps a decimal as keyword, which compares text: 8.5 does not
-    // find 8.50, and 10 is less than 9.5. A comparison throws, with SemanticKernelConnectorCompatibility as in 0.3.1, and without it
-    // after the collection reads the mapping.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Comparisons_on_a_keyword_decimal_throw_NotSupportedException(bool compatibility)
+    // find 8.50, and 10 is less than 9.5. Without SemanticKernelConnectorCompatibility a comparison throws after the collection reads
+    // the mapping.
+    [Fact]
+    public async Task Comparisons_on_a_keyword_decimal_throw_NotSupportedException()
     {
-        var name = (await CreateCollectionAsync($"keyword_decimal_{compatibility}", compatibility: true)).Name;
-        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility })
-            .GetCollection<string, Record>(name);
+        var name = (await CreateCollectionAsync("keyword_decimal", compatibility: true)).Name;
+        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new()).GetCollection<string, Record>(name);
 
         await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
         await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price > 9.5m));
         await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
+    }
+
+    // SemanticKernelConnectorCompatibility compares a decimal as 0.3.1 did on its keyword field: an equality and Contains throw,
+    // and an ordering compares text, so 10.0 is not greater than 9.5, and both 8.50 and 10.0 are at most 9.5. The same filters on
+    // 0.3.1 give the same results.
+    [Fact]
+    public async Task Compatibility_compares_a_keyword_decimal_as_0_3_1()
+    {
+        var collection = await CreateCollectionAsync(nameof(Compatibility_compares_a_keyword_decimal_as_0_3_1), compatibility: true);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price != 8.5m));
+        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
+        Assert.Empty(await GetKeysAsync(collection, r => r.Price > 9.5m));
+        Assert.Equal(["ten", "two_digits"], await GetKeysAsync(collection, r => r.Price <= 9.5m));
     }
 
     // SemanticKernelConnectorCompatibility refuses a comparison on a decimal also where the index maps it as double, as 0.3.1 did.

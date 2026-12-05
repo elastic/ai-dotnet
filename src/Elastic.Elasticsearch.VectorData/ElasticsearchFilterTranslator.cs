@@ -112,7 +112,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)
     {
-        CompareDecimal(property, value);
+        CompareDecimal(property, value, ordering: true);
 
         // A date with milliseconds, or Elasticsearch rounds the bound to the end of its second.
         value = DateText(value) ?? value;
@@ -260,10 +260,11 @@ internal sealed class ElasticsearchFilterTranslator :
     }
 
     /// <summary>
-    /// Notes a comparison of a decimal property with a value. SemanticKernelConnectorCompatibility refuses it, as
-    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, since 0.3.1 maps a decimal as keyword, which compares text.
+    /// Notes a comparison of a decimal property with a value, which needs the mapping. SemanticKernelConnectorCompatibility
+    /// compares as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, which maps a decimal as keyword: an equality or
+    /// <c>Contains</c> throws, and an ordering compares text, so 10 is less than 9.5.
     /// </summary>
-    private void CompareDecimal(PropertyModel property, object? value)
+    private void CompareDecimal(PropertyModel property, object? value, bool ordering = false)
     {
         if (value is null || (Nullable.GetUnderlyingType(property.Type) ?? property.Type) != typeof(decimal))
         {
@@ -272,10 +273,16 @@ internal sealed class ElasticsearchFilterTranslator :
 
         if (_semanticKernelConnectorCompatibility)
         {
+            // 0.3.1 sent the bound of an ordering as it is, and its keyword field compared the text of the number.
+            if (ordering)
+            {
+                return;
+            }
+
             throw new NotSupportedException(
-                $"A filter cannot compare the decimal property '{property.ModelName}' with SemanticKernelConnectorCompatibility, as in " +
-                "Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, which maps a decimal as keyword: keyword compares text, so 8.5 " +
-                "does not find 8.50, and 10 is less than 9.5.");
+                $"A filter cannot compare the decimal property '{property.ModelName}' for equality with SemanticKernelConnectorCompatibility, " +
+                "as in Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1, which maps a decimal as keyword: keyword compares text, " +
+                "so 8.5 does not find 8.50.");
         }
 
         if (!_decimalProperties.Contains(property))

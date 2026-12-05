@@ -79,8 +79,8 @@ With it, a search returns the `_score` and does not read the mapping. What 0.3.1
 it: the filters `r => true` and `r => false`, on dates, times and `Guid`, and `Any` with `Contains`; a distance function
 without an index kind; the distance functions `CosineDistance`, `NegativeDotProductSimilarity` and
 `EuclideanSquaredDistance`; and a search that asks for more than 10 records, whose `top` and `Skip` are checked before
-the request. A filter that compares a `decimal` throws `NotSupportedException` with it, as in 0.3.1, whose `keyword`
-field compares text.
+the request. With it, a filter compares a `decimal` as 0.3.1 did: an equality or `Contains` throws
+`NotSupportedException`, and an ordering compares the text of the `keyword` field of 0.3.1, so `10` is less than `9.5`.
 
 ## Overview
 

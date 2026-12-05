@@ -43,8 +43,8 @@ public sealed class ElasticsearchVectorStoreOptions
     /// function that Elasticsearch does not support throws <see cref="System.InvalidOperationException"/> when the index is
     /// created; a new index for <c>DotProductSimilarity</c> uses the similarity <c>dot_product</c>; a vector property without a
     /// distance function gets <c>int8_hnsw</c>, whatever its index kind; and a <see cref="decimal"/> data property is a
-    /// <c>keyword</c> in a new index, so a filter that compares a <see cref="decimal"/> throws
-    /// <see cref="System.NotSupportedException"/>.
+    /// <c>keyword</c> in a new index, and a filter compares a <see cref="decimal"/> as 0.3.1 did: an equality or <c>Contains</c>
+    /// throws <see cref="System.NotSupportedException"/>, and an ordering compares the text of a <c>keyword</c> field.
     /// </para>
     /// <para>
     /// Also with <see langword="true"/>, what 0.3.1 refused or got wrong keeps working: the filters <c>r => true</c> and
