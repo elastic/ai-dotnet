@@ -54,7 +54,8 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   `SemanticKernelConnectorCompatibility`. So does a search on an index of a remote cluster, `cluster:index`, whose
   mapping no client can read.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
-  instead of a `string`. A document id that is not a value of that type throws `VectorStoreException`.
+  instead of a `string`. A document id that is not a value of that type as the connector writes it, such as `+5` or an
+  uppercase `Guid`, throws `VectorStoreException`.
 - An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
   `InvalidOperationException`. A search throws it too, also on an existing index, where 0.3.1 searched and returned the
   `_score`.

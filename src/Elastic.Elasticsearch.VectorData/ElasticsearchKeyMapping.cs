@@ -44,14 +44,21 @@ internal static class ElasticsearchKeyMapping
             return id;
         }
 
+        // Only the text the connector writes for a key: the key of "+5", " 5" or "05" would stand for the id "5", which is
+        // another document.
         if (keyType == typeof(long))
         {
-            return long.TryParse(id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : throw NotAKey(id, keyType);
+            return long.TryParse(id, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+                && string.Equals(number.ToString(CultureInfo.InvariantCulture), id, StringComparison.Ordinal)
+                    ? number
+                    : throw NotAKey(id, keyType);
         }
 
         if (keyType == typeof(Guid))
         {
-            return Guid.TryParse(id, out var guid) ? guid : throw NotAKey(id, keyType);
+            return Guid.TryParse(id, out var guid) && string.Equals(guid.ToString(), id, StringComparison.Ordinal)
+                ? guid
+                : throw NotAKey(id, keyType);
         }
 
         throw new NotSupportedException($"The provided key type '{keyType.Name}' is not supported by Elasticsearch.");

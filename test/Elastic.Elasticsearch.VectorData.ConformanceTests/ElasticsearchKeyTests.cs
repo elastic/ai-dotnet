@@ -53,6 +53,39 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
         Assert.Contains("Guid", exception.Message, StringComparison.Ordinal);
     }
 
+    // An id that the connector never writes, though long.TryParse or Guid.TryParse takes it: a sign, a space, a leading zero, or a
+    // Guid that is not lowercase with hyphens. Its key would stand for another id, the one the connector writes, so the record
+    // could not be read or deleted by it: the dynamic collection throws.
+    [Theory]
+    [InlineData("long", "+5")]
+    [InlineData("long", " 5")]
+    [InlineData("long", "05")]
+    [InlineData("long", "-0")]
+    [InlineData("Guid", "6f9619ff8b86d011b42d00c04fc964ff")]
+    [InlineData("Guid", "{6f9619ff-8b86-d011-b42d-00c04fc964ff}")]
+    [InlineData("Guid", "(6f9619ff-8b86-d011-b42d-00c04fc964ff)")]
+    [InlineData("Guid", "6F9619FF-8B86-D011-B42D-00C04FC964FF")]
+    public async Task A_dynamic_collection_throws_VectorStoreException_for_an_id_the_connector_does_not_write(string keyType, string id)
+    {
+        VectorStoreCollectionDefinition definition = new()
+        {
+            Properties =
+            [
+                new VectorStoreKeyProperty("Key", keyType == "long" ? typeof(long) : typeof(Guid)),
+                new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 4)
+            ]
+        };
+        using var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(fixture.TestStore.AdjustCollectionName($"written_id_{keyType}"), definition);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await WriteDocumentAsync(collection.Name, id);
+
+        var exception = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains($"'{id}'", exception.Message, StringComparison.Ordinal);
+    }
+
     // The exception names the store, the collection and the operation, as the other exceptions of the collection do.
     [Fact]
     public async Task The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation()
