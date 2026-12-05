@@ -578,6 +578,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // cannot be told right from wrong.
         if (ReferenceEquals(similarities, UnreadableSimilarities) && vectorProperty.DistanceFunction == DistanceFunction.DotProductSimilarity)
         {
+            // Read the mapping again at the next search, which the privilege may allow by then.
+            _ = Interlocked.CompareExchange(ref _indexSimilarities, null, read);
+
             throw new InvalidOperationException(
                 $"The client cannot read the mapping of the index '{Name}', which needs the privilege view_index_metadata, so the " +
                 $"similarity of '{vectorProperty.StorageName}' is unknown. For DotProductSimilarity the similarity decides the score: an " +

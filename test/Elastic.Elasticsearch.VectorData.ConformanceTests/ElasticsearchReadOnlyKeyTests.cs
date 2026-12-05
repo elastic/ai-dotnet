@@ -80,6 +80,31 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
+    // The privilege given after the error: the same collection reads the mapping at the next search, and scores right.
+    [Fact]
+    public async Task SearchAsync_reads_the_mapping_again_after_the_privilege_is_given()
+    {
+        const string name = "read_only_key_granted";
+
+        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
+        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+
+        var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
+        using var store = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
+        var collection = store.GetCollection<string, DotProductRecord>(name);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        await elasticsearch.GrantViewIndexMetadataAsync(key, name);
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
     public sealed class DotProductRecord
     {
         [VectorStoreKey]
@@ -131,6 +156,14 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
                 "/_security/api_key",
                 /*lang=json,strict*/ $$$$"""{"name":"read-only","role_descriptors":{"read":{"indices":[{"names":["{{{{index}}}}"],"privileges":["read"]}]}}}""");
             return System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("encoded").GetString()!;
+        }
+
+        // Gives the API key the privilege view_index_metadata on the index too, as an administrator would after the error.
+        public async Task GrantViewIndexMetadataAsync(string encodedKey, string index)
+        {
+            var id = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encodedKey)).Split(':')[0];
+            var body = /*lang=json,strict*/ $$$$"""{"role_descriptors":{"read":{"indices":[{"names":["{{{{index}}}}"],"privileges":["read","view_index_metadata"]}]}}}""";
+            await RequestAsync(Transport.HttpMethod.PUT, $"/_security/api_key/{id}", body);
         }
     }
 }
