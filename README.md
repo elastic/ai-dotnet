@@ -46,11 +46,15 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 
 - The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
   `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
-  for `EuclideanDistance` an exact match scores 0 instead of 1.
+  for `EuclideanDistance` an exact match scores 0 instead of 1. To score, a search reads the similarity of the field
+  from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`.
+  A key without the privilege `view_index_metadata` cannot read the mapping: with `DotProductSimilarity`, whose
+  similarity changed between the versions, every search then throws `InvalidOperationException`.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
-  instead of a `string`.
+  instead of a `string`. A document id that is not a value of that type throws `VectorStoreException`.
 - An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
-  `InvalidOperationException`.
+  `InvalidOperationException`. A search throws it too, also on an existing index, where 0.3.1 searched and returned the
+  `_score`.
 - A new index for `DotProductSimilarity` uses the similarity `max_inner_product` instead of `dot_product`, so it takes
   vectors that are not unit-length. An existing index keeps its similarity, and its scores follow it.
 - A vector property that sets an index kind and no distance function gets that index kind in a new index, instead of
@@ -63,10 +67,12 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 
 To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
 `SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or `ElasticsearchCollectionOptions`.
-What 0.3.1 refused or got wrong keeps working with it: the filters `r => true`, on dates, times and `Guid`, and `Any`
-with `Contains`; a distance function without an index kind; the distance functions 0.3.1 did not support; and a search
-that asks for more than 10 records. A filter that compares a `decimal` throws `NotSupportedException` with it, as in
-0.3.1, whose `keyword` field compares text.
+With it, a search returns the `_score` and does not read the mapping. What 0.3.1 refused or got wrong keeps working with
+it: the filters `r => true` and `r => false`, on dates, times and `Guid`, and `Any` with `Contains`; a distance function
+without an index kind; the distance functions `CosineDistance`, `NegativeDotProductSimilarity` and
+`EuclideanSquaredDistance`; and a search that asks for more than 10 records, whose `top` and `Skip` are checked before
+the request. A filter that compares a `decimal` throws `NotSupportedException` with it, as in 0.3.1, whose `keyword`
+field compares text.
 
 ## Overview
 
@@ -95,6 +101,9 @@ In a filter, dates compare as instants and to the millisecond, as a date field k
 count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.
 `Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list is
 indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts.
+A `null` among the values of `Any` with `Contains` throws `NotSupportedException`, since Elasticsearch does not index the
+`null` elements of a list. A search throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top`
+and `Skip` together above the 10,000 nearest neighbors Elasticsearch finds.
 
 ## Getting Started
 
