@@ -90,6 +90,22 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
             () => hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 10_001, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
     }
 
+    // The limit takes 10,000 itself: top of 10,000, or top and Skip that add up to it, search.
+    [Fact]
+    public async Task Searches_take_top_and_Skip_that_add_up_to_10000()
+    {
+        var collection = await CreateCollectionAsync(nameof(Searches_take_top_and_Skip_that_add_up_to_10000));
+        var hybrid = (IKeywordHybridSearchable<Record>)collection;
+
+        var all = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 10_000, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var skipped = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 10, new() { Skip = 9_990 }, Cancellation).ToListAsync(Cancellation);
+        var hybridAll = await hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 10_000, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var hybridSkipped = await hybrid.HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 10, new() { Skip = 9_990 }, Cancellation).ToListAsync(Cancellation);
+
+        Assert.Equal((RecordCount, 0), (all.Count, skipped.Count));
+        Assert.Equal((RecordCount, 0), (hybridAll.Count, hybridSkipped.Count));
+    }
+
     // top below 1 and a negative Skip throw before the request, as GetAsync with a filter and HybridSearchAsync do for top.
     [Fact]
     public async Task Searches_throw_for_top_below_1_and_negative_Skip()
@@ -137,6 +153,18 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
             () => collection.SearchAsync("[1, 0, 0, 0]", top: 10_001, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => collection.SearchAsync("[1, 0, 0, 0]", top: 10, new() { Skip = 9_995 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync("[1, 0, 0, 0]", top: 0, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync("[1, 0, 0, 0]", top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 0, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.GetAsync(r => true, top: 0, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.GetAsync(r => true, top: 1, new() { Skip = -1 }, Cancellation).ToListAsync(Cancellation).AsTask());
         await Assert.ThrowsAsync<NotSupportedException>(
             () => collection.SearchAsync("[1, 0, 0, 0]", top: 1, new() { Filter = r => r.Text.Contains("foo") }, Cancellation).ToListAsync(Cancellation).AsTask());
         await Assert.ThrowsAsync<InvalidOperationException>(
