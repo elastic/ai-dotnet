@@ -115,7 +115,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        Assert.Contains("cosine", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'cosine'", exception.Message, StringComparison.Ordinal);
         Assert.Equal(2, client.Reads);
     }
 

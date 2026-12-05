@@ -121,8 +121,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
 
         Assert.Equal("top", top.ParamName);
         Assert.Equal("options.Skip", skip.ParamName);
-        Assert.Contains("10", skip.Message, StringComparison.Ordinal);
-        Assert.Contains("9995", skip.Message, StringComparison.Ordinal);
+        Assert.Contains("top 10 + Skip 9995 is 10005", skip.Message, StringComparison.Ordinal);
     }
 
     // An argument the search cannot take throws before any request: before the read of the mapping, before the embedding generator,
@@ -200,8 +199,9 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        Assert.Contains(similarity, exception.Message, StringComparison.Ordinal);
-        Assert.Contains(distanceFunction, exception.Message, StringComparison.Ordinal);
+        // Quoted, as the message names them: the name of the index has them too.
+        Assert.Contains($"'{similarity}'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{distanceFunction}'", exception.Message, StringComparison.Ordinal);
     }
 
     // The pairs that score right, as Elasticsearch scores them: cosine and dot_product, whose vectors are unit-length, for the
@@ -404,7 +404,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => collection.SearchAsync(vector, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        Assert.Contains("cosine", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'cosine'", exception.Message, StringComparison.Ordinal);
     }
 
     // EnsureCollectionDeletedAsync forgets the similarity also when the index is already gone, as after another process deleted it.
