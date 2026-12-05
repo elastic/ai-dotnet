@@ -565,18 +565,13 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             similarities = await read.ConfigureAwait(false);
         }
-        catch (Exception e)
+        catch
         {
-            // Read it again next time, unless another search or EnsureCollectionExistsAsync already replaced the read.
+            // The search fails, as it would if the search itself failed: a similarity guessed for an index that can have another one
+            // gives wrong scores without a sign. The next search reads again, unless another search or EnsureCollectionExistsAsync
+            // already replaced the read.
             _ = Interlocked.CompareExchange(ref _indexSimilarities, null, read);
-
-            if (e is not VectorStoreException)
-            {
-                throw;
-            }
-
-            // Score by the distance function of the property for this search.
-            similarities = NoSimilarities;
+            throw;
         }
 
         // DotProductSimilarity is the one function whose similarity changed between versions: without the mapping the score
@@ -599,8 +594,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
     // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.
     private const int MaxCandidates = 10_000;
-
-    private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> NoSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
 
     // The mapping could not be read for lack of privilege.
     private static readonly IReadOnlyDictionary<string, DenseVectorSimilarity?> UnreadableSimilarities = new Dictionary<string, DenseVectorSimilarity?>();
