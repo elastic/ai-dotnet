@@ -23,9 +23,12 @@ internal sealed class ElasticsearchTestStore : TestStore
 {
     private const ushort HttpPort = 9200;
 
+    // The image of every Elasticsearch container of the tests.
+    public const string Image = "docker.elastic.co/elasticsearch/elasticsearch:8.19.26";
+
     public static ElasticsearchTestStore Instance { get; } = new();
 
-    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:8.19.26")
+    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder(Image)
         .WithEnvironment("discovery.type", "single-node")
         .WithEnvironment("xpack.security.enabled", "false")
         .WithEnvironment("xpack.license.self_generated.type", "trial")

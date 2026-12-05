@@ -188,7 +188,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
     // Elasticsearch with security on, as the image starts by default: HTTPS, the user elastic and API keys.
     public sealed class SecuredElasticsearch : IAsyncLifetime
     {
-        private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:8.19.26").Build();
+        private readonly ElasticsearchContainer _container = new ElasticsearchBuilder(ElasticsearchTestStore.Image).Build();
 
         public async ValueTask InitializeAsync() => await _container.StartAsync();
 
