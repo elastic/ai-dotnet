@@ -20,9 +20,11 @@ internal static class ElasticsearchCollectionCreateMapping
     /// TBC
     /// </summary>
     /// <param name="model"></param>
+    /// <param name="semanticKernelConnectorCompatibility">Whether to create the index as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.</param>
     /// <returns></returns>
     public static Properties BuildPropertyMappings(
-        CollectionModel model)
+        CollectionModel model,
+        bool semanticKernelConnectorCompatibility = false)
     {
         var propertyMappings = new Properties();
 
@@ -34,8 +36,8 @@ internal static class ElasticsearchCollectionCreateMapping
                 {
                     Dims = property.Dimensions,
                     Index = true,
-                    Similarity = GetSimilarityFunction(property),
-                    IndexOptions = new DenseVectorIndexOptions(GetIndexKind(property))
+                    Similarity = ElasticsearchDistanceFunction.Get(property, semanticKernelConnectorCompatibility).Similarity,
+                    IndexOptions = new DenseVectorIndexOptions(GetIndexKind(property, semanticKernelConnectorCompatibility))
                 });
         }
 
@@ -62,6 +64,8 @@ internal static class ElasticsearchCollectionCreateMapping
                     { } t when t == typeof(ulong) => new UnsignedLongNumberProperty(),
                     { } t when t == typeof(double) => new DoubleNumberProperty(),
                     { } t when t == typeof(float) => new FloatNumberProperty(),
+                    // A number, so that 8.5 and 8.50 are equal and the comparisons are numeric; 0.3.1 indexed the text.
+                    { } t when t == typeof(decimal) && !semanticKernelConnectorCompatibility => new DoubleNumberProperty(),
                     { } t when t == typeof(DateTime) => new DateProperty(),
                     { } t when t == typeof(DateTimeOffset) => new DateProperty(),
                     _ => new KeywordProperty()
@@ -83,9 +87,13 @@ internal static class ElasticsearchCollectionCreateMapping
     /// If none is configured, the default is <c>int8_hnsw</c>.
     /// </summary>
     /// <param name="vectorProperty">The vector property definition.</param>
+    /// <param name="semanticKernelConnectorCompatibility">
+    /// Whether to choose as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: <c>int8_hnsw</c> without a distance
+    /// function, and <see cref="InvalidOperationException"/> for an index kind Elasticsearch does not support.
+    /// </param>
     /// <returns>The chosen Elasticsearch index kind.</returns>
-    /// <exception cref="InvalidOperationException">Thrown if an index kind is chosen that isn't supported by Elasticsearch.</exception>
-    private static DenseVectorIndexOptionsType GetIndexKind(VectorPropertyModel vectorProperty)
+    /// <exception cref="NotSupportedException">Thrown if an index kind is chosen that isn't supported by Elasticsearch.</exception>
+    private static DenseVectorIndexOptionsType GetIndexKind(VectorPropertyModel vectorProperty, bool semanticKernelConnectorCompatibility)
     {
         const string int8HnswIndexKind = "int8_hnsw";
         const string int4HnswIndexKind = "int4_hnsw";
@@ -94,7 +102,7 @@ internal static class ElasticsearchCollectionCreateMapping
         const string int4FlatIndexKind = "int4_flat";
         const string bbqFlatIndexKind  = "bbq_flat";
 
-        if (vectorProperty.DistanceFunction is null)
+        if (vectorProperty.IndexKind is null || (semanticKernelConnectorCompatibility && vectorProperty.DistanceFunction is null))
         {
             return DenseVectorIndexOptionsType.Int8Hnsw;
         }
@@ -109,35 +117,11 @@ internal static class ElasticsearchCollectionCreateMapping
             int8FlatIndexKind => DenseVectorIndexOptionsType.Int8Flat,
             int4FlatIndexKind => DenseVectorIndexOptionsType.Int4Flat,
             bbqFlatIndexKind => DenseVectorIndexOptionsType.BbqFlat,
-            _ => throw new InvalidOperationException($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
+            _ => throw NotSupported($"Index kind '{vectorProperty.IndexKind}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.", semanticKernelConnectorCompatibility)
         };
     }
 
-    /// <summary>
-    /// Get the configured Elasticsearch distance function from the given <paramref name="vectorProperty" />.
-    /// If none is configured, the default is <c>cosine</c>.
-    /// </summary>
-    /// <param name="vectorProperty">The vector property definition.</param>
-    /// <returns>The chosen Elasticsearch distance function.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Thrown if a distance function is chosen that isn't supported by Elasticsearch.
-    /// </exception>
-    private static DenseVectorSimilarity GetSimilarityFunction(VectorPropertyModel vectorProperty)
-    {
-        const string maxInnerProductSimilarity = "max_inner_product";
-
-        if (vectorProperty.DistanceFunction is null)
-        {
-            return DenseVectorSimilarity.Cosine;
-        }
-
-        return vectorProperty.DistanceFunction switch
-        {
-            DistanceFunction.CosineSimilarity => DenseVectorSimilarity.Cosine,
-            DistanceFunction.DotProductSimilarity => DenseVectorSimilarity.DotProduct,
-            DistanceFunction.EuclideanDistance => DenseVectorSimilarity.L2Norm,
-            maxInnerProductSimilarity => DenseVectorSimilarity.MaxInnerProduct,
-            _ => throw new InvalidOperationException($"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
-        };
-    }
+    // InvalidOperationException, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 threw, or NotSupportedException.
+    internal static Exception NotSupported(string message, bool semanticKernelConnectorCompatibility)
+        => semanticKernelConnectorCompatibility ? new InvalidOperationException(message) : new NotSupportedException(message);
 }

@@ -41,6 +41,49 @@ Version 10 of `Microsoft.Extensions.VectorData.Abstractions` also changes these 
   another key type, such as `string` for a `Guid` key property, throws `InvalidOperationException` when the
   application creates it.
 
+The provider follows `Microsoft.Extensions.VectorData`, and so differs from
+`Elastic.SemanticKernel.Connectors.Elasticsearch` in these points:
+
+- The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
+  `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
+  for `EuclideanDistance` an exact match scores 0 instead of 1. To score, `SearchAsync` reads the similarity of the
+  field from the mapping of the index. A similarity the distance function cannot score throws
+  `InvalidOperationException`. So do the indices of an alias or a pattern with different similarities, and the element
+  types `bit` and `byte` with `dot_product`, whose scores Elasticsearch computes another way. An API key without the
+  privilege `view_index_metadata` cannot read the mapping, so every `SearchAsync` then throws
+  `InvalidOperationException`, which names the privilege and `SemanticKernelConnectorCompatibility`. So does
+  `SearchAsync` on an index of a remote cluster, `cluster:index`, whose mapping no client can read.
+- A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
+  instead of a `string`. A document id that is not a value of that type as the connector writes it, such as `+5` or an
+  uppercase `Guid`, throws `VectorStoreException`.
+- An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of
+  `InvalidOperationException`. For a distance function, `SearchAsync` throws it too, also on an existing index, where
+  0.3.1 searched and returned the `_score`.
+- A new index for `DotProductSimilarity` uses the similarity `max_inner_product` instead of `dot_product`, so it takes
+  vectors that are not unit-length. An existing index keeps its similarity, and its scores follow it.
+- A vector property that sets an index kind and no distance function gets that index kind in a new index, instead of
+  `int8_hnsw`.
+- A `decimal` data property is a `double` in a new index instead of a `keyword`, so a filter compares numbers: `8.5` and
+  `8.50` are equal, and `10` is greater than `9.5`. Two values that differ only after 15 to 17 significant digits are
+  equal in a filter. An existing index keeps its mapping: a filter that compares a `decimal` reads the mapping, and
+  throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, where the API key
+  cannot read the mapping, which needs the privilege `view_index_metadata`, or where the index is on a remote cluster.
+
+A collection reads only the fields of the mapping that a search or a filter needs, and keeps them where every index of
+its name has them. `EnsureCollectionExistsAsync` and `EnsureCollectionDeletedAsync` read them again, and so does a new
+collection object: an index that another process recreates with another mapping needs one of the three.
+
+To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
+`SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or
+`ElasticsearchCollectionOptions`. With it, `SearchAsync` returns the `_score`, `ScoreThreshold` compares the `_score`,
+and no operation reads the mapping. What 0.3.1 refused or got wrong keeps working with it: the filters `r => true` and
+`r => false`, on dates, times and `Guid`, and `Any` with `Contains`; a distance function without an index kind; the
+distance functions `CosineDistance`, `NegativeDotProductSimilarity` and `EuclideanSquaredDistance`; and a search that
+asks for more than 10 records, whose `top` and `Skip` are checked before the request. With it, a filter compares a
+`decimal` as 0.3.1 did: an equality or `Contains` throws `NotSupportedException`, and an ordering compares the text of
+the `keyword` field of 0.3.1, so `10` is less than `9.5`. A filter on a property with a `[JsonConverter]` sends the
+value, as 0.3.1 did, and finds nothing where the converter stored another text.
+
 ## Overview
 
 The Elasticsearch provider can be used to access and manage data in Elasticsearch. The provider has the following
@@ -54,14 +97,27 @@ characteristics.
 | Supported data property types         | All types that are supported by `System.Text.Json` (either built-in or by using a custom converter)                                                                                                              |
 | Supported vector property types       | <ul><li>`Embedding<float>`</li><li>`float[]`</li><li>`ICollection<float>`</li><li>`IEnumerable<float>`</li><li>`IList<float>`</li><li>`IReadOnlyCollection<float>`</li><li>`IReadOnlyList<float>`</li><li>`ReadOnlyMemory<float>`</li></ul> |
 | Supported index types                 | <ul><li>HNSW (32, 8, or 4 bit or BBQ)</li><li>FLAT (32, 8, or 4 bit or BBQ)</li></ul>                                                                                                                            |
-| Supported distance functions          | <ul><li>CosineSimilarity</li><li>DotProductSimilarity</li><li>EuclideanDistance</li><li>MaxInnerProduct</li></ul>                                                                                                |
-| Supported filters                     | LINQ expressions with: <ul><li>Comparison</li><li>`Contains` on a collection</li><li>Equality and inequality</li><li>Logical AND, NOT and OR</li></ul> |
+| Supported distance functions          | <ul><li>CosineSimilarity</li><li>CosineDistance</li><li>DotProductSimilarity</li><li>NegativeDotProductSimilarity</li><li>EuclideanDistance</li><li>EuclideanSquaredDistance</li><li>MaxInnerProduct</li></ul> |
+| Supported filters                     | LINQ expressions with: <ul><li>Comparison</li><li>`Contains` on a collection</li><li>`Any` with `Contains` on a collection</li><li>Equality and inequality</li><li>Logical AND, NOT and OR</li></ul> |
 | Supports multiple vectors in a record | Yes                                                                                                                                                                                                              |
 | IsIndexed supported?                  | Yes                                                                                                                                                                                                              |
 | IsFullTextIndexed supported?          | Yes                                                                                                                                                                                                              |
 | StorageName supported?                | Only in the definition of a dynamic collection. A typed record uses `JsonSerializerOptions` and `JsonPropertyNameAttribute` instead. [See here for more info.](#data-mapping)                                    |
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
-| ScoreThreshold supported?             | No                                                                                                                                                                                                               |
+| ScoreThreshold supported?             | In `SearchAsync`. `HybridSearchAsync` scores with reciprocal rank fusion and throws `NotSupportedException`.                                                                                                       |
+
+In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
+`Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do not
+count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.
+`Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list is
+indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts.
+A `null` among the values of `Any` with `Contains` throws `NotSupportedException`, since Elasticsearch does not index the
+`null` elements of a list. A filter that compares a property with a `[JsonConverter]` to a value throws
+`NotSupportedException`: the converter can store a text that the value of the filter is not, such as a `Guid` without
+hyphens. A comparison with `null` works, since it compares the presence of the field, unless the converter handles
+`null`. A converter of the source serializer writes the value of the filter too, so a filter on its type works. A search
+throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000
+nearest neighbors Elasticsearch finds.
 
 ## Getting Started
 
