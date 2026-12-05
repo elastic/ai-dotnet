@@ -3,7 +3,7 @@
 using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 
-using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.Serialization;
@@ -28,12 +28,12 @@ internal sealed class ElasticsearchTestStore : TestStore
 
     public static ElasticsearchTestStore Instance { get; } = new();
 
+    // Security off, over HTTP; the builder then waits for Elasticsearch over HTTP too.
     private readonly ElasticsearchContainer _container = new ElasticsearchBuilder(Image)
         .WithEnvironment("discovery.type", "single-node")
         .WithEnvironment("xpack.security.enabled", "false")
+        .WithEnvironment("xpack.security.http.ssl.enabled", "false")
         .WithEnvironment("xpack.license.self_generated.type", "trial")
-        // The default wait of the builder needs security on; with security off, wait for the cluster health over HTTP.
-        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(HttpPort).ForPath("/_cluster/health?wait_for_status=yellow")))
         .Build();
 
     private ElasticsearchClient? _client;
@@ -68,9 +68,14 @@ internal sealed class ElasticsearchTestStore : TestStore
         await base.WaitForDataAsync(collection, recordCount, filter, vectorProperty, vectorSize, dummyVector);
     }
 
+    // One container for the whole run. The test store stops when no test class uses it, as between two classes of a run in
+    // sequence, and starts again for the next class, so the container stays until ElasticsearchContainerFixture removes it.
     protected override async Task StartAsync()
     {
-        await _container.StartAsync();
+        if (_container.State != TestcontainersStates.Running)
+        {
+            await _container.StartAsync();
+        }
 
         var settings = new ElasticsearchClientSettings(
                 new SingleNodePool(new Uri($"http://{_container.Hostname}:{_container.GetMappedPublicPort(HttpPort)}")),
@@ -82,9 +87,12 @@ internal sealed class ElasticsearchTestStore : TestStore
         DefaultVectorStore = new ElasticsearchVectorStore(_client, ownsClient: false);
     }
 
-    protected override async Task StopAsync()
+    protected override Task StopAsync()
     {
         _client?.ElasticsearchClientSettings.Dispose();
-        await _container.StopAsync();
+        return Task.CompletedTask;
     }
+
+    // Removes the container at the end of the run, which Testcontainers leaves on the machine when its resource reaper is off.
+    public ValueTask DisposeContainerAsync() => _container.DisposeAsync();
 }
