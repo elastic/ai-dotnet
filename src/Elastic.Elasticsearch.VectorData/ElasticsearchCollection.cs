@@ -622,8 +622,9 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         var (mappings, generation) = await GetFieldMappingsAsync(names, fresh, cancellationToken).ConfigureAwait(false);
 
-        var decimalIndices = EnsureDecimalFields(mappings, decimalProperties);
+        // The distance function first: it fails every search, also one without a filter.
         var scoring = function is null ? HitScoring.ElasticsearchScore : GetHitScoring(mappings, vectorProperty!, function);
+        var decimalIndices = EnsureDecimalFields(mappings, decimalProperties);
 
         return new MappingCheck(scoring, decimalIndices, generation);
     }
@@ -670,11 +671,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
     {
         // An index name cannot have a colon, so a name with one is an index on a remote cluster, whose mapping Elasticsearch
         // does not read: it answers 400.
-#if NET
-        if (Name.Contains(':', StringComparison.Ordinal))
-#else
-        if (Name.IndexOf(':') >= 0)
-#endif
+        if (IsRemoteName(Name))
         {
             return (ElasticsearchFieldMappings.Remote, 0);
         }
@@ -722,6 +719,21 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         return (ElasticsearchFieldMappings.From(kept.Concat(read.Fields)), generation);
     }
+
+    // Whether a name, or one of the names of a list, is an index on a remote cluster: a colon before the name of the index. A
+    // colon inside a date math name, such as <logs-{now/d{yyyy.MM.dd|+12:00}}>, belongs to the time zone of a local name.
+    internal static bool IsRemoteName(string name)
+        => name.Split(',').Any(part =>
+        {
+#if NET
+            var colon = part.IndexOf(':', StringComparison.Ordinal);
+            var dateMath = part.IndexOf('<', StringComparison.Ordinal);
+#else
+            var colon = part.IndexOf(':');
+            var dateMath = part.IndexOf('<');
+#endif
+            return colon >= 0 && (dateMath < 0 || colon < dateMath);
+        });
 
     // The next search or filter reads the mappings again, and a read that is running saves nothing.
     private void ForgetFieldMappings()
@@ -800,7 +812,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // The indices whose field is a vector: a kNN search finds nothing in an index without the field, and fails on a field of
         // another type. Elasticsearch takes cosine where the mapping sets no similarity, and float where it sets no element type.
-        var vectors = mappings.GetField(vectorProperty.StorageName).Definitions.Where(definition => definition.Value.Type == DenseVectorType).ToList();
+        var vectors = mappings.GetField(vectorProperty.StorageName).Definitions.Where(definition => definition.Value.Type == DenseVectorType && definition.Value.IsIndexed).ToList();
         var similarities = vectors.GroupBy(definition => (Similarity: definition.Value.Similarity ?? "cosine", ElementType: definition.Value.ElementType ?? "float")).ToList();
 
         if (similarities.Count > 1)

@@ -74,7 +74,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task A_float_field_from_the_dynamic_mapping_fails_the_search_in_Elasticsearch(bool compatibility)
     {
         var name = fixture.TestStore.AdjustCollectionName($"dynamic_float_{compatibility}");
-        await ElasticsearchRequests.CreateIndexAsync(Client, name, TextIndex);
+        await ElasticsearchRequests.CreateIndexAsync(Client, name, ElasticsearchRequests.TextIndex);
         await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same");
         var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility })
             .GetDynamicCollection(name, Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4));
@@ -254,7 +254,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         var alias = fixture.TestStore.AdjustCollectionName(nameof(An_index_of_the_alias_whose_field_comes_later_is_read_again));
         await CreateIndexAsync($"{alias}_a", "dot_product", ("same", [1, 0, 0, 0]), alias);
-        await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_b", TextIndex);
+        await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_b", ElasticsearchRequests.TextIndex);
         await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{alias}_b/_alias/{alias}");
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(alias);
 
@@ -319,6 +319,22 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
         Assert.Equal("indices.get_field_mapping", exception.OperationName);
         Assert.Equal(404, (exception.InnerException as TransportException)?.ApiCallDetails?.HttpStatusCode);
+
+        // HybridSearchAsync and GetAsync read the mapping for a decimal only, and fail the same way.
+        using (var decimals = fixture.TestStore.DefaultVectorStore.GetCollection<string, TextRecord>(name))
+        {
+            foreach (var operation in new Func<Task>[]
+            {
+                () => decimals.GetAsync(r => r.Price == 8.5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask(),
+                () => ((IKeywordHybridSearchable<TextRecord>)decimals).HybridSearchAsync(Vector(4, 1, 0), ["foo"], top: 1, new() { Filter = r => r.Price == 8.5m }, Cancellation).ToListAsync(Cancellation).AsTask(),
+            })
+            {
+                var failed = await Assert.ThrowsAsync<VectorStoreException>(operation);
+
+                Assert.Equal("indices.get_field_mapping", failed.OperationName);
+                Assert.Equal(404, (failed.InnerException as TransportException)?.ApiCallDetails?.HttpStatusCode);
+            }
+        }
 
         await CreateIndexAsync(name, "dot_product", ("same", [1, 0, 0, 0]));
 
@@ -459,7 +475,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task A_decimal_field_that_is_not_a_double_throws_NotSupportedException(string field, string? price, string type)
     {
         var name = fixture.TestStore.AdjustCollectionName($"decimal_as_{field}");
-        await ElasticsearchRequests.CreateIndexAsync(Client, name, TextIndex);
+        await ElasticsearchRequests.CreateIndexAsync(Client, name, ElasticsearchRequests.TextIndex);
         if (price is not null)
         {
             await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same", "{\"price\":" + price + "}");
@@ -537,10 +553,29 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         var index = await CreateIndexAsync(nameof(A_remote_index_reads_no_mapping_and_throws_without_the_option), "dot_product", ("same", [1, 0, 0, 0]));
         await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, "/_cluster/settings", /*lang=json,strict*/ """{"persistent":{"cluster.remote.self.seeds":["127.0.0.1:9300"]}}""");
-        for (var waited = 0; !(await ElasticsearchRequests.SendAsync(Client, HttpMethod.GET, "/_remote/info")).Contains("\"connected\":true", StringComparison.Ordinal) && waited < 10000; waited += 100)
+        try
         {
-            await Task.Delay(100, Cancellation);
+            await SearchTheRemoteIndexAsync(index);
         }
+        finally
+        {
+            await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, "/_cluster/settings", /*lang=json,strict*/ """{"persistent":{"cluster.remote.self.seeds":null}}""");
+        }
+    }
+
+    private static async Task SearchTheRemoteIndexAsync(string index)
+    {
+        var connected = false;
+        for (var waited = 0; !connected && waited < 10000; waited += 100)
+        {
+            connected = (await ElasticsearchRequests.SendAsync(Client, HttpMethod.GET, "/_remote/info")).Contains("\"connected\":true", StringComparison.Ordinal);
+            if (!connected)
+            {
+                await Task.Delay(100, Cancellation);
+            }
+        }
+
+        Assert.True(connected);
 
         var client = new CountingElasticsearchClient(Client);
         using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, $"self:{index}");
@@ -550,6 +585,10 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
             () => collection.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
         var filter = await Assert.ThrowsAsync<NotSupportedException>(
             () => collection.GetAsync(r => r.Price == 8.5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        // A search that compares a decimal throws for the distance function first, as a search without the filter does.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(Vector(4, 1, 0), top: 1, new() { Filter = r => r.Price == 8.5m }, Cancellation).ToListAsync(Cancellation).AsTask());
         var searches = client.Searches;
         var result = await compatible.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
 
@@ -561,10 +600,94 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
+    // A vector field with index false has no similarity, and a kNN search on it fails in Elasticsearch: the collection does not take
+    // it for a vector field with the similarity cosine, so the search goes to Elasticsearch, as on a float field.
+    [Fact]
+    public async Task A_vector_field_that_is_not_indexed_fails_the_search_in_Elasticsearch()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_vector_field_that_is_not_indexed_fails_the_search_in_Elasticsearch));
+        await ElasticsearchRequests.CreateIndexAsync(Client, name, /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":false}}}}""");
+        await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same");
+        using var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, Definition(DistanceFunction.EuclideanDistance, IndexKind.Flat, dimensions: 4));
+
+        var exception = await Assert.ThrowsAsync<VectorStoreException>(
+            () => collection.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal(400, (exception.InnerException as TransportException)?.ApiCallDetails?.HttpStatusCode);
+    }
+
+    // The colon of a remote name comes before the name of the index; a colon inside a date math name, which starts with <, belongs
+    // to the time zone of a local name.
+    [Theory]
+    [InlineData("index", false)]
+    [InlineData("<logs-{now/d{yyyy.MM.dd|+12:00}}>", false)]
+    [InlineData("self:index", true)]
+    [InlineData("index,self:index", true)]
+    [InlineData("self:<logs-{now/d}>", true)]
+    public void A_remote_name_has_a_colon_before_the_name_of_the_index(string name, bool remote)
+        => Assert.Equal(remote, ElasticsearchCollection<string, TextRecord>.IsRemoteName(name));
+
+    // A read that succeeds stays with the collection: two searches and two filters on a decimal read the mapping once.
+    [Fact]
+    public async Task A_read_that_succeeds_is_kept()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(A_read_that_succeeds_is_kept));
+        var client = new CountingElasticsearchClient(Client);
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, name);
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await collection.UpsertAsync(new TextRecord { Key = "same", Text = "foo", Price = 8.5m, Vector = new float[] { 1, 0, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(name);
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Single(await collection.SearchAsync(Vector(4, 1, 0), top: 1, new() { Filter = r => r.Price == 8.5m }, Cancellation).ToListAsync(Cancellation));
+            Assert.Single(await collection.GetAsync(r => r.Price == 8.5m, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation));
+        }
+
+        Assert.Equal(1, client.Reads);
+    }
+
+    // An alias over an index with the decimal field and one without it: the field can come into the second as another type, so the
+    // filter throws.
+    [Fact]
+    public async Task An_alias_with_an_index_without_the_decimal_field_throws_NotSupportedException()
+    {
+        var alias = fixture.TestStore.AdjustCollectionName(nameof(An_alias_with_an_index_without_the_decimal_field_throws_NotSupportedException));
+        await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_a", /*lang=json,strict*/ """{"mappings":{"properties":{"price":{"type":"double"}}}}""");
+        await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_b", ElasticsearchRequests.TextIndex);
+        foreach (var index in new[] { $"{alias}_a", $"{alias}_b" })
+        {
+            await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{index}/_alias/{alias}");
+        }
+
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, PriceRecord>(alias);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(r => r.Price > 9.5m, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains($"'{alias}_b'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("no field", exception.Message, StringComparison.Ordinal);
+    }
+
+    // Names with a dot on an index the connector creates: the mapping expands them into objects, and the read finds them.
+    [Fact]
+    public async Task Names_with_a_dot_read_the_fields_of_an_index_the_connector_creates()
+    {
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DottedRecord>(
+            fixture.TestStore.AdjustCollectionName(nameof(Names_with_a_dot_read_the_fields_of_an_index_the_connector_creates)));
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        await collection.UpsertAsync(new DottedRecord { Key = "other", Price = 10m, Vector = new float[] { 0.6f, 0.8f, 0, 0 } }, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
+
+        var result = await collection.SearchAsync(Vector(4, 1, 0), top: 1, new() { Filter = r => r.Price > 5m }, Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(0.6d, Math.Round(result.Score!.Value, 2));
+    }
+
     private const string MaxInnerProduct = "max_inner_product";
 
-    // An index without a vector field, as one created before its documents.
-    private const string TextIndex = /*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}""";
 
     // The vector field as Elasticsearch 9.3.3 writes it with the index options bbq_disk, which 8.19.12 does not know.
     private const string BbqDiskVector = /*lang=json,strict*/ """{"type":"dense_vector","dims":64,"index":true,"similarity":"cosine","index_options":{"type":"bbq_disk","cluster_size":384,"default_visit_percentage":0.0,"rescore_vector":{"oversample":3.0}}}""";
@@ -643,13 +766,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     private async Task<string> CreateIndexAsync(string name, string similarity, (string Key, float[] Vector) record, string? alias = null)
     {
         name = fixture.TestStore.AdjustCollectionName(name);
-        await ElasticsearchRequests.CreateIndexAsync(Client, name, ElasticsearchRequests.VectorIndex(similarity));
-        await ElasticsearchRequests.WriteDocumentAsync(Client, name, record.Key, $$"""{"vector":[{{string.Join(",", record.Vector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))}}]}""");
-        if (alias is not null)
-        {
-            await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{name}/_alias/{alias}");
-        }
-
+        await ElasticsearchRequests.CreateVectorIndexAsync(Client, name, similarity, record.Key, record.Vector, alias);
         return name;
     }
 
@@ -712,13 +829,13 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
     // Answers the read of the mapping as Elasticsearch does, from the fields the test gives: the vector field, and a field notes if
     // any. Keeps the fields the read asked for.
-    private sealed class CannedMappingClient(ElasticsearchClient client, string vector, string? notes) : MockableElasticsearchClient(client, ownsClient: false)
+    private sealed class CannedMappingClient(ElasticsearchClient client, string vector, string? notes) : CountingElasticsearchClient(client)
     {
         private readonly Dictionary<string, string> _fields = notes is null ? new() { ["vector"] = vector } : new() { ["vector"] = vector, ["notes"] = notes };
 
         public IReadOnlyList<string> Fields { get; private set; } = [];
 
-        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
+        protected override Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
         {
             Fields = fieldNames.ToList();
             var mappings = Fields.Where(_fields.ContainsKey).Select(name => $"\"{name}\":{{\"full_name\":\"{name}\",\"mapping\":{{\"{name}\":{_fields[name]}}}}}");
@@ -727,45 +844,36 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     }
 
     // Every read of the mapping finds no field, as a read of an index whose field has not come yet.
-    private sealed class FieldLessClient(ElasticsearchClient client) : MockableElasticsearchClient(client, ownsClient: false)
+    private sealed class FieldLessClient(ElasticsearchClient client) : CountingElasticsearchClient(client)
     {
-        private int _reads;
-
-        public int Reads => _reads;
-
-        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _reads);
-            return Task.FromResult(ElasticsearchRequests.FieldMappingsWithoutFields(indexName));
-        }
+        protected override Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
+            => Task.FromResult(ElasticsearchRequests.FieldMappingsWithoutFields(indexName));
     }
 
     // Every read of the mapping waits until the test opens the gate, before it reads or after it, and gives up when its caller
     // cancels.
-    private sealed class GatedClient(ElasticsearchClient client, bool readFirst) : MockableElasticsearchClient(client, ownsClient: false)
+    private sealed class GatedClient(ElasticsearchClient client, bool readFirst) : CountingElasticsearchClient(client)
     {
         private readonly TaskCompletionSource<bool> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _reads;
-
-        public int Reads => _reads;
+        private int _waiting;
 
         public void Open() => _gate.TrySetResult(true);
 
         // Waits until the reads have started and wait at the gate, or for at most 5 seconds.
         public async Task WaitForReadsAsync(int reads)
         {
-            for (var waited = 0; Volatile.Read(ref _reads) < reads && waited < 5000; waited += 20)
+            for (var waited = 0; Volatile.Read(ref _waiting) < reads && waited < 5000; waited += 20)
             {
                 await Task.Delay(20, Cancellation);
             }
         }
 
-        public override async Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
+        protected override async Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
         {
-            var json = readFirst ? await base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken) : null;
-            Interlocked.Increment(ref _reads);
+            var json = readFirst ? await base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken) : null;
+            Interlocked.Increment(ref _waiting);
             await WaitAsync(_gate.Task, cancellationToken);
-            return json ?? await base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+            return json ?? await base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
         }
 
         // Task.WaitAsync, which net472 lacks.

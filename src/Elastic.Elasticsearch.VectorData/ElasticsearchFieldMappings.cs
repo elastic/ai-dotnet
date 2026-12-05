@@ -96,7 +96,8 @@ internal sealed class ElasticsearchFieldMappings
                 byIndex[index.Key] = new Definition(
                     GetString(definition, "type"),
                     GetString(definition, "similarity"),
-                    GetString(definition, "element_type"));
+                    GetString(definition, "element_type"),
+                    GetString(definition, "index") ?? (definition is JsonObject o && o["index"] is JsonValue v && v.TryGetValue(out bool b) ? (b ? "true" : "false") : null));
             }
         }
 
@@ -145,7 +146,7 @@ internal sealed class ElasticsearchFieldMappings
     /// <summary>
     /// The definition of a field in one index, as far as a collection needs it.
     /// </summary>
-    public sealed class Definition(string? type, string? similarity, string? elementType)
+    public sealed class Definition(string? type, string? similarity, string? elementType, string? index = null)
     {
         /// <summary>
         /// Gets the type of the field.
@@ -161,5 +162,11 @@ internal sealed class ElasticsearchFieldMappings
         /// Gets the element type of a vector field, which the mapping leaves out for float.
         /// </summary>
         public string? ElementType { get; } = elementType;
+
+        /// <summary>
+        /// Gets a value indicating whether a vector field is indexed, which a kNN search needs: the mapping writes
+        /// <c>index: false</c> for a field that is not.
+        /// </summary>
+        public bool IsIndexed { get; } = index != "false";
     }
 }

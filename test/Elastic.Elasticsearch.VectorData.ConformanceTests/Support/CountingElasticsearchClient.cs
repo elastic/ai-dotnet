@@ -10,30 +10,38 @@ using Elastic.Clients.Elasticsearch.QueryDsl;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 
-// Counts the reads of the mapping and the searches the collection sends to Elasticsearch.
-internal sealed class CountingElasticsearchClient(ElasticsearchClient client, bool ownsClient = false) : MockableElasticsearchClient(client, ownsClient)
+// Counts the reads of the mapping and the searches the collection sends to Elasticsearch, also when they run at once. A test
+// client that answers the read its own way overrides ReadFieldMappingsAsync.
+internal class CountingElasticsearchClient(ElasticsearchClient client, bool ownsClient = false) : MockableElasticsearchClient(client, ownsClient)
 {
-    public int Reads { get; private set; }
+    private int _reads;
+    private int _searches;
 
-    public int Searches { get; private set; }
+    public int Reads => Volatile.Read(ref _reads);
 
-    public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
+    public int Searches => Volatile.Read(ref _searches);
+
+    public sealed override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
     {
-        Reads++;
-        return base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+        Interlocked.Increment(ref _reads);
+        return ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
+
+    // The read of the mapping of Elasticsearch, which a test client can replace.
+    protected virtual Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
+        => base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
 
     public override Task<IReadOnlyCollection<Hit<JsonObject>>> SearchAsync(
         IndexName indexName, Query query, ICollection<SortOptions>? sort, Fields? sourceExcludes, int? from, int? size, CancellationToken cancellationToken = default)
     {
-        Searches++;
+        Interlocked.Increment(ref _searches);
         return base.SearchAsync(indexName, query, sort, sourceExcludes, from, size, cancellationToken);
     }
 
     public override Task<IReadOnlyCollection<Hit<JsonObject>>> HybridSearchAsync(
         IndexName indexName, KnnRetriever knn, Query query, Fields? sourceExcludes, int? from, int? size, int rankWindowSize, CancellationToken cancellationToken = default)
     {
-        Searches++;
+        Interlocked.Increment(ref _searches);
         return base.HybridSearchAsync(indexName, knn, query, sourceExcludes, from, size, rankWindowSize, cancellationToken);
     }
 }

@@ -161,13 +161,24 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         }
 
         var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
-        using var readOnlyStore = new ElasticsearchVectorStore(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
-        var readOnly = readOnlyStore.GetCollection<string, DecimalRecord>(name);
+        var client = new CountingElasticsearchClient(elasticsearch.CreateClient(new ApiKey(key)), ownsClient: true);
+        using var readOnly = new ElasticsearchCollection<string, DecimalRecord>(() => client, name);
 
-        var exception = await Assert.ThrowsAsync<NotSupportedException>(
-            () => readOnly.GetAsync(r => r.Price == 8.5m, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        // The collection keeps nothing, so each filter reads again.
+        for (var filter = 0; filter < 2; filter++)
+        {
+            var exception = await Assert.ThrowsAsync<NotSupportedException>(
+                () => readOnly.GetAsync(r => r.Price == 8.5m, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("view_index_metadata", exception.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(2, client.Reads);
+
+        // Once the key has the privilege, the same collection reads the mapping and compares the number.
+        await elasticsearch.GrantViewIndexMetadataAsync(key, name);
+
+        Assert.Equal("two_digits", (await readOnly.GetAsync(r => r.Price == 8.5m, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
     }
 
     // Wrong or expired credentials are not a missing privilege: the read of the mapping fails with the 401 of Elasticsearch, as
@@ -238,15 +249,14 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
 
     // The first read of the mapping goes with wrong credentials, as after a key expired and before a new one came; the client
     // owns both.
-    private sealed class WrongCredentialsOnceClient(ElasticsearchClient client, ElasticsearchClient wrongCredentials) : MockableElasticsearchClient(client, ownsClient: true)
+    private sealed class WrongCredentialsOnceClient(ElasticsearchClient client, ElasticsearchClient wrongCredentials) : CountingElasticsearchClient(client, ownsClient: true)
     {
         private readonly MockableElasticsearchClient _wrongCredentials = new(wrongCredentials, ownsClient: true);
-        private int _reads;
 
-        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
-            => Interlocked.Increment(ref _reads) == 1
+        protected override Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
+            => Reads == 1
                 ? _wrongCredentials.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken)
-                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+                : base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 
     // Elasticsearch with security on, as the image starts by default: HTTPS, the user elastic and API keys.

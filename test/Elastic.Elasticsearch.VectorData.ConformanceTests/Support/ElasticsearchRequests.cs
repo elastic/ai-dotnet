@@ -51,6 +51,20 @@ internal static class ElasticsearchRequests
     public static Task<string> GetMappingAsync(ElasticsearchClient client, string index)
         => SendAsync(client, HttpMethod.GET, $"/{index}/_mapping");
 
+    // An index without a vector field, as one created before its documents.
+    public const string TextIndex = /*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}""";
+
+    // An index created by hand with a vector field of 4 dimensions and the similarity, holding one record, and in the alias if any.
+    public static async Task CreateVectorIndexAsync(ElasticsearchClient client, string name, string similarity, string key = "same", float[]? vector = null, string? alias = null)
+    {
+        await CreateIndexAsync(client, name, VectorIndex(similarity));
+        await WriteDocumentAsync(client, name, key, "{\"vector\":[" + string.Join(",", (vector ?? [1, 0, 0, 0]).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]}");
+        if (alias is not null)
+        {
+            await SendAsync(client, HttpMethod.PUT, $"/{name}/_alias/{alias}");
+        }
+    }
+
     // A document whose vector is the first unit vector of 4 dimensions.
     public const string UnitVectorDocument = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
 

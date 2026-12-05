@@ -94,7 +94,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_scores_by_its_similarity));
         var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
         using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
-        await CreateIndexByHandAsync(name, "dot_product");
+        await ElasticsearchRequests.CreateVectorIndexAsync(ElasticsearchTestStore.Instance.Client, name, "dot_product");
 
         var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
 
@@ -109,7 +109,7 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_field_that_comes_during_the_search_is_checked));
         var client = new FieldLessFirstReadClient(ElasticsearchTestStore.Instance.Client);
         using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
-        await CreateIndexByHandAsync(name, "cosine");
+        await ElasticsearchRequests.CreateVectorIndexAsync(ElasticsearchTestStore.Instance.Client, name, "cosine");
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
@@ -118,43 +118,33 @@ public class ElasticsearchSimilarityReadTests(ElasticsearchFixture fixture) : IC
         Assert.Equal(2, client.Reads);
     }
 
-    // An index created by hand with the similarity, holding one record.
-    private static async Task CreateIndexByHandAsync(string name, string similarity)
-    {
-        var client = ElasticsearchTestStore.Instance.Client;
-        await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.VectorIndex(similarity));
-        await ElasticsearchRequests.WriteDocumentAsync(client, name, "same");
-    }
 
     // Every read of the mapping takes a while before it answers.
-    private sealed class SlowClient(ElasticsearchClient client, TimeSpan delay) : MockableElasticsearchClient(client, ownsClient: false)
+    private sealed class SlowClient(ElasticsearchClient client, TimeSpan delay) : CountingElasticsearchClient(client)
     {
-        public override async Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
+        protected override async Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
         {
             await Task.Delay(delay, cancellationToken);
-            return await base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+            return await base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
         }
     }
 
     // The first read of the mapping finds no vector field, as a read before the first document of an index whose field comes from it.
-    private sealed class FieldLessFirstReadClient(ElasticsearchClient client) : MockableElasticsearchClient(client, ownsClient: false)
+    private sealed class FieldLessFirstReadClient(ElasticsearchClient client) : CountingElasticsearchClient(client)
     {
-        public int Reads { get; private set; }
-
-        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
-            => ++Reads == 1
+        protected override Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
+            => Reads == 1
                 ? Task.FromResult(ElasticsearchRequests.FieldMappingsWithoutFields(indexName))
-                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+                : base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 
-    // The first read of the mapping throws an exception that is not a transport exception, as a bug or a broken response can.
-    private sealed class FailingOnceClient(ElasticsearchClient client, Exception exception) : MockableElasticsearchClient(client, ownsClient: false)
+    // The first read of the mapping throws the exception the test gives: a transport exception, as a timeout or a 503 gives, or
+    // another one, as a bug or a broken response can.
+    private sealed class FailingOnceClient(ElasticsearchClient client, Exception exception) : CountingElasticsearchClient(client)
     {
-        public int Reads { get; private set; }
-
-        public override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
-            => ++Reads == 1
+        protected override Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
+            => Reads == 1
                 ? throw exception
-                : base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
+                : base.ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
     }
 }

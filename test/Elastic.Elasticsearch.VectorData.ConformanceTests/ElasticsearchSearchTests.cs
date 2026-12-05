@@ -371,7 +371,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(SearchAsync_reads_the_mapping_again_when_it_had_no_vector_field));
         var client = ElasticsearchTestStore.Instance.Client;
-        await ElasticsearchRequests.CreateIndexAsync(client, name, TextIndex);
+        await ElasticsearchRequests.CreateIndexAsync(client, name, ElasticsearchRequests.TextIndex);
         using var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
 
         Assert.Empty(await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation));
@@ -395,7 +395,7 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     public async Task SearchAsync_reads_the_mapping_again_when_the_dynamic_mapping_creates_the_vector_field(string distanceFunction)
     {
         var name = fixture.TestStore.AdjustCollectionName($"dynamic_vector_{distanceFunction}");
-        await ElasticsearchRequests.CreateIndexAsync(ElasticsearchTestStore.Instance.Client, name, TextIndex);
+        await ElasticsearchRequests.CreateIndexAsync(ElasticsearchTestStore.Instance.Client, name, ElasticsearchRequests.TextIndex);
 
         // Elasticsearch maps an array of 128 to 4096 numbers as a dense_vector with cosine, and a shorter one as float.
         var vector = new ReadOnlyMemory<float>([1, .. new float[127]]);
@@ -445,8 +445,6 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
     }
 
-    // An index without a vector field, as one created before its documents.
-    private const string TextIndex = /*lang=json,strict*/ """{"mappings":{"properties":{"text":{"type":"text"}}}}""";
 
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync(string name)
     {
