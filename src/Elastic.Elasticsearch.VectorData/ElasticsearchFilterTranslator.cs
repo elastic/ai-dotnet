@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Text.Json;
@@ -101,6 +102,9 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private static Query GenerateComparison(ExpressionType nodeType, string propertyStorageName, object? value)
     {
+        // A date with milliseconds, or Elasticsearch rounds the bound to the end of its second.
+        value = DateText(value) ?? value;
+
         return nodeType switch
         {
             ExpressionType.GreaterThan => new UntypedRangeQuery(propertyStorageName) { Gt = value },
@@ -236,12 +240,29 @@ internal sealed class ElasticsearchFilterTranslator :
     }
 
     /// <summary>
+    /// Gets a <see cref="DateTime"/> or a <see cref="DateTimeOffset"/> as text with milliseconds and its offset, or
+    /// <see langword="null"/> for another value. Without milliseconds Elasticsearch takes the whole second for a term, and the
+    /// end of the second for the bound of a range; a date field keeps milliseconds, so the ticks below them are dropped.
+    /// </summary>
+    private static string? DateText(object? value) => value switch
+    {
+        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture),
+        DateTime dateTime => dateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffK", CultureInfo.InvariantCulture),
+        _ => null
+    };
+
+    /// <summary>
     /// Gets the value to compare a field with. A date, a time, a <see cref="decimal" /> or a <see cref="Guid" /> is compared
     /// with the text the source serializer stores it as.
     /// </summary>
     private FieldValue ToFieldValue(object? value)
     {
-        var serializeAsText = value is DateTime or DateTimeOffset or decimal or Guid;
+        if (DateText(value) is { } date)
+        {
+            return FieldValue.String(date);
+        }
+
+        var serializeAsText = value is decimal or Guid;
 #if NET
         serializeAsText |= value is DateOnly or TimeOnly;
 #endif
