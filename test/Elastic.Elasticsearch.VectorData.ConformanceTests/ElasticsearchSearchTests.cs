@@ -200,19 +200,27 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     }
 
     // The pairs that score right, as Elasticsearch scores them: cosine and dot_product, whose vectors are unit-length, for the
-    // cosine functions; dot_product and max_inner_product for the dot product functions.
+    // cosine functions; dot_product and max_inner_product for the dot product functions. The same vector and the opposite one give
+    // the two ends of each function, and a threshold between them keeps the same vector, in the direction of the function.
     [Theory]
-    [InlineData("dot_product", DistanceFunction.CosineSimilarity, 1d)]
-    [InlineData("dot_product", DistanceFunction.CosineDistance, 0d)]
-    [InlineData("dot_product", DistanceFunction.NegativeDotProductSimilarity, -1d)]
-    [InlineData("max_inner_product", DistanceFunction.NegativeDotProductSimilarity, -1d)]
-    public async Task SearchAsync_scores_an_index_similarity_the_distance_function_takes(string similarity, string distanceFunction, double score)
+    [InlineData("dot_product", DistanceFunction.CosineSimilarity, 1d, -1d, 0d)]
+    [InlineData("dot_product", DistanceFunction.CosineDistance, 0d, 2d, 1d)]
+    [InlineData("dot_product", DistanceFunction.DotProductSimilarity, 1d, -1d, 0d)]
+    [InlineData("dot_product", DistanceFunction.NegativeDotProductSimilarity, -1d, 1d, 0d)]
+    [InlineData("dot_product", "max_inner_product", 1d, -1d, 0d)]
+    [InlineData("max_inner_product", DistanceFunction.DotProductSimilarity, 1d, -1d, 0d)]
+    [InlineData("max_inner_product", DistanceFunction.NegativeDotProductSimilarity, -1d, 1d, 0d)]
+    [InlineData("max_inner_product", "max_inner_product", 1d, -1d, 0d)]
+    public async Task SearchAsync_scores_an_index_similarity_the_distance_function_takes(string similarity, string distanceFunction, double same, double opposite, double threshold)
     {
         var collection = await CreateIndexAsync(similarity, distanceFunction);
 
-        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+        var results = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var kept = await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, new() { ScoreThreshold = threshold }, Cancellation).ToListAsync(Cancellation);
 
-        Assert.Equal(score, Math.Round(result.Score!.Value, 2));
+        Assert.Equal(["same", "opposite"], results.Select(r => r.Record["Key"]));
+        Assert.Equal([same, opposite], results.Select(r => Math.Round(r.Score!.Value, 2)));
+        Assert.Equal(["same"], kept.Select(r => r.Record["Key"]));
     }
 
     // A distance function Elasticsearch has no similarity for throws NotSupportedException also on an index that exists.
