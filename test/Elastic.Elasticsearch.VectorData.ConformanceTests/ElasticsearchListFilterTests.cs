@@ -38,6 +38,12 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
     private static readonly DateTimeOffset[] DateTimeOffsetValues = [OffsetTime];
     private static readonly decimal[] DecimalValues = [8.5m];
 
+    // Values whose text in a query differs from the text the source serializer stores: 100.0 and 1E+20 for numbers the query
+    // writes as 100 and 1e20, the float 0.1 as the double nearest to it, and an ulong above long.MaxValue.
+    private static readonly float[] FloatValues = [0.1f, 100f];
+    private static readonly double[] DoubleValues = [0.1, 1e20];
+    private static readonly ulong[] ULongValues = [ulong.MaxValue];
+
     private static readonly Record[] Records =
     [
         new()
@@ -55,6 +61,9 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             DateTimes = [UtcTime],
             DateTimeOffsets = [OffsetTime],
             Decimals = [8.50m],
+            Floats = [1.5f, 0.1f],
+            Doubles = [0.1, 100.0],
+            ULongs = [ulong.MaxValue],
             Vector = new float[] { 1, 0, 0, 0 }
         },
         new()
@@ -72,6 +81,9 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             DateTimes = [UtcTime.AddMilliseconds(120)],
             DateTimeOffsets = [OffsetTime.AddMilliseconds(500)],
             Decimals = [10m],
+            Floats = [100f, 1e20f],
+            Doubles = [1.5, 1e20],
+            ULongs = [0],
             Vector = new float[] { 0, 1, 0, 0 }
         },
         new() { Key = "empty", Vector = new float[] { 0, 0, 1, 0 } },
@@ -100,6 +112,9 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
         ["DateOnly Any"] = r => r.DateOnlys.Any(x => DateOnlyValues.Contains(x)),
         ["TimeOnly Contains"] = r => r.TimeOnlys.Contains(WholeTime),
         ["TimeOnly Any, with a fraction"] = r => r.TimeOnlys.Any(x => TimeOnlyValues.Contains(x)),
+        ["float Any"] = r => r.Floats.Any(x => FloatValues.Contains(x)),
+        ["double Any"] = r => r.Doubles.Any(x => DoubleValues.Contains(x)),
+        ["ulong Any"] = r => r.ULongs.Any(x => ULongValues.Contains(x)),
     };
 
     public static TheoryData<string> DateAndDecimalFilters => [.. DateAndDecimalFilterExpressions.Keys];
@@ -212,6 +227,15 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<decimal> Decimals { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<float> Floats { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<double> Doubles { get; set; } = [];
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<ulong> ULongs { get; set; } = [];
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
         public ReadOnlyMemory<float> Vector { get; set; }

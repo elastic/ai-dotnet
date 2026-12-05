@@ -195,7 +195,7 @@ internal sealed class ElasticsearchFilterTranslator :
                 "A null among the values of Any with Contains is not supported: Elasticsearch does not index the null elements of a list.");
         }
 
-        return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToListElementValue).ToArray()));
+        return new TermsQuery(property.StorageName, new TermsQueryField(elements.Select(ToAnyElementValue).ToArray()));
     }
 
     private Query TranslateContains(Expression source, Expression item)
@@ -310,6 +310,15 @@ internal sealed class ElasticsearchFilterTranslator :
             : ToFieldValue(value);
 
     /// <summary>
+    /// Gets the value to compare an element of a list field with in <c>Any</c>. A <see cref="float" />, a <see cref="double" /> or
+    /// a <see cref="ulong" /> compares as the text the source serializer stored too, which a number in the query does not give:
+    /// 100.0 and 1E+20 for 100 and 1e20, the float 0.1 as the double nearest to it, and an ulong above long.MaxValue.
+    /// <c>Contains</c> on a list keeps the numbers of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.
+    /// </summary>
+    private FieldValue ToAnyElementValue(object? value)
+        => value is float or double or ulong ? SerializedText(value) : ToListElementValue(value);
+
+    /// <summary>
     /// Gets the value to compare a field with. A date, a time, a <see cref="decimal" /> or a <see cref="Guid" /> is compared
     /// with the text the source serializer stores it as.
     /// </summary>
@@ -325,16 +334,15 @@ internal sealed class ElasticsearchFilterTranslator :
         serializeAsText |= value is DateOnly or TimeOnly;
 #endif
 
-        if (!serializeAsText)
-        {
-            return FieldValue.FromValue(value);
-        }
+        return serializeAsText ? SerializedText(value!) : FieldValue.FromValue(value);
+    }
 
-        return ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, value) switch
+    // The text the source serializer writes for a value, which a keyword field stores.
+    private FieldValue SerializedText(object value)
+        => ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, value) switch
         {
             JsonValue text when text.GetValueKind() is JsonValueKind.String => FieldValue.String(text.GetValue<string>()),
             JsonValue number when number.GetValueKind() is JsonValueKind.Number => FieldValue.String(number.ToJsonString()),
-            _ => throw new NotSupportedException($"Unsupported value type '{value!.GetType().Name}'.")
+            _ => throw new NotSupportedException($"Unsupported value type '{value.GetType().Name}'.")
         };
-    }
 }
