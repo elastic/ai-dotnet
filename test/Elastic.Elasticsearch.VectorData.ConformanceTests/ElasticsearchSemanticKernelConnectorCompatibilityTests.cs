@@ -136,6 +136,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
                 Id = i == 1 ? id : Guid.Empty,
                 Date = i == 1 ? date : date.AddDays(1),
                 Time = i == 1 ? time : time.AddHours(1),
+                Tags = i == 1 ? ["a"] : ["b"],
                 Vector = new float[] { 1, i / 10f, 0, 0 }
             }),
             Cancellation);
@@ -146,7 +147,36 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         Assert.Equal("r1", (await collection.GetAsync(r => r.Id == id, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
         Assert.Equal("r1", (await collection.GetAsync(r => r.Date == date, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
         Assert.Equal("r1", (await collection.GetAsync(r => r.Time == time, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
+        Assert.Equal("r1", (await collection.GetAsync(r => r.Tags.Any(t => TagValues.Contains(t)), top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
         Assert.Equal(15, await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 15, cancellationToken: Cancellation).CountAsync(Cancellation));
+    }
+
+    private static readonly string[] TagValues = ["a"];
+
+    // The distance functions that 0.3.1 refused create their similarity, and the search returns the Elasticsearch _score: (1 + 1) / 2
+    // for cosine, 1 + 1 for max_inner_product, and 1 / (1 + 0) for l2_norm, for the record equal to the query.
+    [Theory]
+    [InlineData(DistanceFunction.CosineDistance, 1d)]
+    [InlineData(DistanceFunction.NegativeDotProductSimilarity, 2d)]
+    [InlineData(DistanceFunction.EuclideanSquaredDistance, 1d)]
+    public async Task The_distance_functions_0_3_1_refused_return_the_Elasticsearch_score(string distanceFunction, double score)
+    {
+        using var store = CreateVectorStore();
+        var name = await CreateDynamicCollectionAsync(store, $"refused_{distanceFunction}", distanceFunction, IndexKind.Flat);
+        await ElasticsearchRequests.SendAsync(ElasticsearchTestStore.Instance.Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", Document);
+        VectorStoreCollectionDefinition definition = new()
+        {
+            Properties =
+            [
+                new VectorStoreKeyProperty("Key", typeof(string)),
+                new VectorStoreVectorProperty("Vector", typeof(ReadOnlyMemory<float>), 4) { DistanceFunction = distanceFunction, IndexKind = IndexKind.Flat }
+            ]
+        };
+
+        var result = await store.GetDynamicCollection(name, definition)
+            .SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(score, Math.Round(result.Score!.Value, 2));
     }
 
     // On an index that exists, a distance function Elasticsearch does not support searches and returns the _score, as 0.3.1
@@ -239,6 +269,9 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
 
         [VectorStoreData(IsIndexed = true)]
         public TimeOnly Time { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public IReadOnlyList<string> Tags { get; set; } = [];
 
         // A distance function without an index kind, which 0.3.1 refused (#27).
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity)]

@@ -17,6 +17,9 @@ public class ElasticsearchKeyTypeTests(ElasticsearchKeyTypeTests.Fixture fixture
     [Fact]
     public virtual Task String_key() => Test("foo", "bar");
 
+    [Fact]
+    public virtual Task Long_key() => Test(42L);
+
     public new class Fixture : KeyTypeTests.Fixture
     {
         public override TestStore TestStore => ElasticsearchTestStore.Instance;

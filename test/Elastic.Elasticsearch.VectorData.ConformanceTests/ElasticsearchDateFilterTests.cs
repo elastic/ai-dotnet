@@ -54,6 +54,25 @@ public class ElasticsearchDateFilterTests(ElasticsearchFixture fixture) : IClass
         Assert.Equal(expected, actual);
     }
 
+    // Dates compare as instants and to the millisecond: a DateTime with the kind Unspecified counts as UTC, one with the kind Local
+    // converts with its offset, and the ticks below a millisecond do not count. Each finds the record of the whole second.
+    [Fact]
+    public async Task Dates_compare_as_instants_to_the_millisecond()
+    {
+        var collection = await CreateCollectionAsync();
+        var unspecified = DateTime.SpecifyKind(WholeSecondUtc, DateTimeKind.Unspecified);
+        var local = WholeSecondUtc.ToLocalTime();
+        var tick = WholeSecondUtc.AddTicks(1);
+        var offsetTick = WholeSecond.AddTicks(1);
+
+        foreach (var filter in new Expression<Func<Record, bool>>[] { r => r.Dt == unspecified, r => r.Dt == local, r => r.Dt == tick, r => r.Dto == offsetTick })
+        {
+            var keys = (await collection.GetAsync(filter, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation)).Select(r => r.Key);
+
+            Assert.Equal(["000"], keys);
+        }
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>("datefilters");
