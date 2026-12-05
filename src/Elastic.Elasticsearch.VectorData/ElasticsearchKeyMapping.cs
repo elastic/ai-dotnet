@@ -39,7 +39,7 @@ internal static class ElasticsearchKeyMapping
 
     public static object ElasticsearchIdToKey(string id, Type keyType)
     {
-        if (keyType == typeof(object) || keyType == typeof(string))
+        if (keyType == typeof(string))
         {
             return id;
         }
