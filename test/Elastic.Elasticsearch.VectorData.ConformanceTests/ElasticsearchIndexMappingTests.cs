@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
 
-// Index kinds the conformance tests do not cover: they always set one (#27).
+// Index kinds the conformance tests do not cover: they always set one (https://github.com/elastic/ai-dotnet/issues/27).
 public class ElasticsearchIndexMappingTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;

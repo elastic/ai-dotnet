@@ -280,7 +280,7 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<string> Tags { get; set; } = [];
 
-        // A distance function without an index kind, which 0.3.1 refused (#27).
+        // A distance function without an index kind, which 0.3.1 refused (https://github.com/elastic/ai-dotnet/issues/27).
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity)]
         public ReadOnlyMemory<float> Vector { get; set; }
     }
