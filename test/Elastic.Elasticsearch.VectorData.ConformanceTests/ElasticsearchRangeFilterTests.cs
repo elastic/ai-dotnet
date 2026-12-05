@@ -20,14 +20,18 @@ public class ElasticsearchRangeFilterTests(ElasticsearchFixture fixture) : IClas
 
     private static readonly DateTime DateTimeValue = new(2024, 6, 1, 12, 30, 15, DateTimeKind.Utc);
     private static readonly DateTimeOffset DateTimeOffsetValue = new(2024, 6, 1, 12, 30, 15, TimeSpan.FromHours(2));
+#if NET
     private static readonly DateOnly DateOnlyValue = new(2024, 6, 1);
     private static readonly TimeOnly TimeOnlyValue = new(12, 30, 15);
+#endif
 
     // The bounds, an hour or a day before the values.
     private static readonly DateTime DateTimeBound = DateTimeValue.AddHours(-1);
     private static readonly DateTimeOffset DateTimeOffsetBound = DateTimeOffsetValue.AddHours(-1);
+#if NET
     private static readonly DateOnly DateOnlyBound = DateOnlyValue.AddDays(-1);
     private static readonly TimeOnly TimeOnlyBound = TimeOnlyValue.AddHours(-1);
+#endif
 
     [Fact]
     public Task DateTime_range() => TestAsync(r => r.DateTime > DateTimeBound, r => r.DateTime < DateTimeBound);
@@ -35,12 +39,14 @@ public class ElasticsearchRangeFilterTests(ElasticsearchFixture fixture) : IClas
     [Fact]
     public Task DateTimeOffset_range() => TestAsync(r => r.DateTimeOffset > DateTimeOffsetBound, r => r.DateTimeOffset < DateTimeOffsetBound);
 
+#if NET
     [Fact]
     public Task DateOnly_range() => TestAsync(r => r.DateOnly > DateOnlyBound, r => r.DateOnly < DateOnlyBound);
 
     [Fact]
     public Task TimeOnly_range() => TestAsync(r => r.TimeOnly > TimeOnlyBound, r => r.TimeOnly < TimeOnlyBound);
 
+#endif
     [Fact]
     public Task Decimal_range() => TestAsync(r => r.Price > 8.25m, r => r.Price < 8.25m);
 
@@ -57,8 +63,10 @@ public class ElasticsearchRangeFilterTests(ElasticsearchFixture fixture) : IClas
                 Key = "r",
                 DateTime = DateTimeValue,
                 DateTimeOffset = DateTimeOffsetValue,
+#if NET
                 DateOnly = DateOnlyValue,
                 TimeOnly = TimeOnlyValue,
+#endif
                 Price = 8.5m,
                 Vector = new float[] { 1, 0, 0, 0 }
             },
@@ -80,12 +88,14 @@ public class ElasticsearchRangeFilterTests(ElasticsearchFixture fixture) : IClas
         [VectorStoreData(IsIndexed = true)]
         public DateTimeOffset DateTimeOffset { get; set; }
 
+#if NET
         [VectorStoreData(IsIndexed = true)]
         public DateOnly DateOnly { get; set; }
 
         [VectorStoreData(IsIndexed = true)]
         public TimeOnly TimeOnly { get; set; }
 
+#endif
         [VectorStoreData(IsIndexed = true)]
         public decimal Price { get; set; }
 

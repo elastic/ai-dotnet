@@ -128,14 +128,18 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         var collection = await CreateCollectionAsync<FilterRecord>(store, nameof(Fixes_of_this_version_stay));
         var id = new Guid("11111111-2222-3333-4444-555555555555");
         var date = new DateTimeOffset(2024, 6, 1, 10, 0, 0, TimeSpan.FromHours(2));
+#if NET
         var time = new TimeOnly(10, 0, 0, 123);
+#endif
         await collection.UpsertAsync(
             Enumerable.Range(1, 15).Select(i => new FilterRecord
             {
                 Key = $"r{i}",
                 Id = i == 1 ? id : Guid.Empty,
                 Date = i == 1 ? date : date.AddDays(1),
+#if NET
                 Time = i == 1 ? time : time.AddHours(1),
+#endif
                 Tags = i == 1 ? ["a"] : ["b"],
                 Vector = new float[] { 1, i / 10f, 0, 0 }
             }),
@@ -146,7 +150,9 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         Assert.Empty(await collection.GetAsync(r => false, top: 100, cancellationToken: Cancellation).ToListAsync(Cancellation));
         Assert.Equal("r1", (await collection.GetAsync(r => r.Id == id, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
         Assert.Equal("r1", (await collection.GetAsync(r => r.Date == date, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
+#if NET
         Assert.Equal("r1", (await collection.GetAsync(r => r.Time == time, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
+#endif
         Assert.Equal("r1", (await collection.GetAsync(r => r.Tags.Any(t => TagValues.Contains(t)), top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
         Assert.Equal(15, await collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 15, cancellationToken: Cancellation).CountAsync(Cancellation));
     }
@@ -266,9 +272,11 @@ public class ElasticsearchSemanticKernelConnectorCompatibilityTests(Elasticsearc
         [VectorStoreData(IsIndexed = true)]
         public DateTimeOffset Date { get; set; }
 
+#if NET
         [VectorStoreData(IsIndexed = true)]
         public TimeOnly Time { get; set; }
 
+#endif
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<string> Tags { get; set; } = [];
 

@@ -122,7 +122,7 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
     }
 
     private static async Task<List<string>> GetKeysAsync(VectorStoreCollection<string, Record> collection, System.Linq.Expressions.Expression<Func<Record, bool>> filter)
-        => (await collection.GetAsync(filter, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation)).Select(r => r.Key).Order().ToList();
+        => (await collection.GetAsync(filter, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation)).Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
 
     public sealed class Record
     {

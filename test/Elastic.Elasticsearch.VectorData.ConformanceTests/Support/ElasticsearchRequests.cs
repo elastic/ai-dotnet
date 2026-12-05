@@ -20,10 +20,18 @@ internal static class ElasticsearchRequests
     // An index with a vector field of 4 dimensions and the similarity.
     public static string VectorIndex(string similarity)
         => /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}"""
-            .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
+            .Fill("SIMILARITY", similarity);
+
+    // Puts a value in place of a placeholder of a JSON template; net472 has no string.Replace that takes a StringComparison.
+    public static string Fill(this string template, string placeholder, string value)
+#if NET
+        => template.Replace(placeholder, value, StringComparison.Ordinal);
+#else
+        => template.Replace(placeholder, value);
+#endif
 
     // Sends a request, and throws for a status that is not a success.
-    public static async Task<string> SendAsync(ElasticsearchClient client, Transport.HttpMethod method, string path, string? body = null)
+    public static async Task<string> SendAsync(ElasticsearchClient client, HttpMethod method, string path, string? body = null)
     {
         var response = await client.Transport.RequestAsync<StringResponse>(
             method, path, body is null ? null : PostData.String(body), TestContext.Current.CancellationToken);
@@ -36,23 +44,23 @@ internal static class ElasticsearchRequests
     // Creates the index with the mapping, after deleting the index of an earlier run.
     public static async Task CreateIndexAsync(ElasticsearchClient client, string index, string mapping)
     {
-        await SendAsync(client, Transport.HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
-        await SendAsync(client, Transport.HttpMethod.PUT, $"/{index}", mapping);
+        await SendAsync(client, HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
+        await SendAsync(client, HttpMethod.PUT, $"/{index}", mapping);
     }
 
     public static Task<string> GetMappingAsync(ElasticsearchClient client, string index)
-        => SendAsync(client, Transport.HttpMethod.GET, $"/{index}/_mapping");
+        => SendAsync(client, HttpMethod.GET, $"/{index}/_mapping");
 
     // A document whose vector is the first unit vector of 4 dimensions.
     public const string UnitVectorDocument = /*lang=json,strict*/ """{"vector":[1,0,0,0]}""";
 
     // Writes a document by hand, which searches find at once.
     public static Task<string> WriteDocumentAsync(ElasticsearchClient client, string index, string id, string document = UnitVectorDocument)
-        => SendAsync(client, Transport.HttpMethod.PUT, $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true", document);
+        => SendAsync(client, HttpMethod.PUT, $"/{index}/_doc/{Uri.EscapeDataString(id)}?refresh=true", document);
 
     // Makes the writes of the connector visible to searches.
     public static Task<string> RefreshAsync(ElasticsearchClient client, string index)
-        => SendAsync(client, Transport.HttpMethod.POST, $"/{index}/_refresh");
+        => SendAsync(client, HttpMethod.POST, $"/{index}/_refresh");
 
     // The response of a read of field mappings in an index that has none of the fields, as before the first document.
     public static string FieldMappingsWithoutFields(string index)

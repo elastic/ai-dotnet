@@ -20,10 +20,12 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
     private static readonly Guid FirstGuid = new("6f9619ff-8b86-d011-b42d-00c04fc964ff");
     private static readonly Guid SecondGuid = new("11111111-2222-3333-4444-555555555555");
+#if NET
     private static readonly DateOnly FirstDate = new(2024, 1, 1);
     private static readonly DateOnly SecondDate = new(2024, 6, 1);
     private static readonly TimeOnly WholeTime = new(10, 0, 0);
     private static readonly TimeOnly FractionTime = new(10, 0, 0, 123);
+#endif
     private static readonly DateTime UtcTime = new(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTimeOffset OffsetTime = new(2024, 1, 1, 10, 0, 0, TimeSpan.FromHours(2));
 
@@ -32,8 +34,10 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
     private static readonly long[] LongValues = [long.MaxValue];
     private static readonly bool[] BoolValues = [false];
     private static readonly Guid[] GuidValues = [FirstGuid];
+#if NET
     private static readonly DateOnly[] DateOnlyValues = [FirstDate];
     private static readonly TimeOnly[] TimeOnlyValues = [FractionTime];
+#endif
     private static readonly DateTime[] DateTimeValues = [UtcTime];
     private static readonly DateTimeOffset[] DateTimeOffsetValues = [OffsetTime];
     private static readonly decimal[] DecimalValues = [8.5m];
@@ -56,8 +60,10 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             UInts = [uint.MaxValue],
             Bools = [true],
             Guids = [FirstGuid],
+#if NET
             DateOnlys = [FirstDate],
             TimeOnlys = [WholeTime],
+#endif
             DateTimes = [UtcTime],
             DateTimeOffsets = [OffsetTime],
             Decimals = [8.50m],
@@ -77,8 +83,10 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
             UInts = [0],
             Bools = [false],
             Guids = [SecondGuid],
+#if NET
             DateOnlys = [SecondDate],
             TimeOnlys = [FractionTime],
+#endif
             DateTimes = [UtcTime.AddMilliseconds(120)],
             DateTimeOffsets = [OffsetTime.AddMilliseconds(500)],
             Decimals = [10m],
@@ -109,10 +117,12 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
         ["bool Any"] = r => r.Bools.Any(x => BoolValues.Contains(x)),
         ["Guid Contains"] = r => r.Guids.Contains(SecondGuid),
         ["Guid Any"] = r => r.Guids.Any(x => GuidValues.Contains(x)),
+#if NET
         ["DateOnly Contains"] = r => r.DateOnlys.Contains(SecondDate),
         ["DateOnly Any"] = r => r.DateOnlys.Any(x => DateOnlyValues.Contains(x)),
         ["TimeOnly Contains"] = r => r.TimeOnlys.Contains(WholeTime),
         ["TimeOnly Any, with a fraction"] = r => r.TimeOnlys.Any(x => TimeOnlyValues.Contains(x)),
+#endif
         ["float Any"] = r => r.Floats.Any(x => FloatValues.Contains(x)),
         ["double Any"] = r => r.Doubles.Any(x => DoubleValues.Contains(x)),
         ["ulong Any"] = r => r.ULongs.Any(x => ULongValues.Contains(x)),
@@ -137,10 +147,10 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
     public async Task Contains_and_Any_on_a_list_return_what_CSharp_returns(string filter)
     {
         var collection = await CreateCollectionAsync();
-        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).Order().ToList();
+        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
 
         var actual = (await collection.GetAsync(FilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
-            .Select(r => r.Key).Order().ToList();
+            .Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
 
         Assert.NotEmpty(expected);
         Assert.Equal(expected, actual);
@@ -240,12 +250,14 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<Guid> Guids { get; set; } = [];
 
+#if NET
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<DateOnly> DateOnlys { get; set; } = [];
 
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<TimeOnly> TimeOnlys { get; set; } = [];
 
+#endif
         [VectorStoreData(IsIndexed = true)]
         public IReadOnlyList<DateTime> DateTimes { get; set; } = [];
 

@@ -151,7 +151,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task An_element_type_the_connector_does_not_know_throws_InvalidOperationException()
     {
         var name = await CreateIndexAsync("unknown_element_type", "cosine", ("same", [1, 0, 0, 0]));
-        var client = new CannedMappingClient(Client, Bfloat16Vector.Replace("bfloat16", "int2", StringComparison.Ordinal), null);
+        var client = new CannedMappingClient(Client, Bfloat16Vector.Fill("bfloat16", "int2"), null);
         using var collection = new ElasticsearchDynamicCollection(() => client, name, new() { Definition = Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4) });
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -165,7 +165,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task A_similarity_the_connector_does_not_know_throws_InvalidOperationException()
     {
         var name = await CreateIndexAsync("unknown_similarity", "cosine", ("same", [1, 0, 0, 0]));
-        var client = new CannedMappingClient(Client, FlatVector.Replace("cosine", "hamming", StringComparison.Ordinal), null);
+        var client = new CannedMappingClient(Client, FlatVector.Fill("cosine", "hamming"), null);
         using var collection = new ElasticsearchDynamicCollection(() => client, name, new() { Definition = Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4) });
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -255,11 +255,11 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         var alias = fixture.TestStore.AdjustCollectionName(nameof(An_index_of_the_alias_whose_field_comes_later_is_read_again));
         await CreateIndexAsync($"{alias}_a", "dot_product", ("same", [1, 0, 0, 0]), alias);
         await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_b", TextIndex);
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_b/_alias/{alias}");
+        await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{alias}_b/_alias/{alias}");
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(alias);
 
         var first = await collection.SearchAsync(Vector(4, 1, 0), top: 2, cancellationToken: Cancellation).SingleAsync(Cancellation);
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_b/_mapping", VectorField("max_inner_product"));
+        await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{alias}_b/_mapping", VectorField("max_inner_product"));
         await ElasticsearchRequests.WriteDocumentAsync(Client, $"{alias}_b", "other", /*lang=json,strict*/ """{"vector":[0.6,0.8,0,0]}""");
 
         Assert.Equal(1d, Math.Round(first.Score!.Value, 2));
@@ -274,7 +274,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         var alias = fixture.TestStore.AdjustCollectionName(nameof(An_index_that_comes_into_the_alias_is_read_after_its_hits));
         await CreateIndexAsync($"{alias}_a", "dot_product", ("same", [1, 0, 0, 0]), alias);
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.DELETE, $"/{alias}_b?ignore_unavailable=true");
+        await ElasticsearchRequests.SendAsync(Client, HttpMethod.DELETE, $"/{alias}_b?ignore_unavailable=true");
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(alias);
 
         var first = await collection.SearchAsync(Vector(4, 1, 0), top: 2, cancellationToken: Cancellation).SingleAsync(Cancellation);
@@ -292,9 +292,9 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         var alias = fixture.TestStore.AdjustCollectionName(nameof(An_alias_over_a_double_and_a_keyword_decimal_throws_NotSupportedException));
         foreach (var (index, type, price) in new[] { ("a", "double", "8.5"), ("b", "keyword", "10.0") })
         {
-            await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_{index}", /*lang=json,strict*/ """{"mappings":{"properties":{"price":{"type":"TYPE"}}}}""".Replace("TYPE", type, StringComparison.Ordinal));
+            await ElasticsearchRequests.CreateIndexAsync(Client, $"{alias}_{index}", /*lang=json,strict*/ """{"mappings":{"properties":{"price":{"type":"TYPE"}}}}""".Fill("TYPE", type));
             await ElasticsearchRequests.WriteDocumentAsync(Client, $"{alias}_{index}", index, "{\"price\":" + price + "}");
-            await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{alias}_{index}/_alias/{alias}");
+            await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{alias}_{index}/_alias/{alias}");
         }
 
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, PriceRecord>(alias);
@@ -311,7 +311,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task A_missing_index_fails_the_read_and_is_read_after_it_is_created()
     {
         var name = fixture.TestStore.AdjustCollectionName(nameof(A_missing_index_fails_the_read_and_is_read_after_it_is_created));
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.DELETE, $"/{name}?ignore_unavailable=true");
+        await ElasticsearchRequests.SendAsync(Client, HttpMethod.DELETE, $"/{name}?ignore_unavailable=true");
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, DotProductRecord>(name);
 
         var exception = await Assert.ThrowsAsync<VectorStoreException>(
@@ -536,8 +536,8 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     public async Task A_remote_index_reads_no_mapping_and_throws_without_the_option()
     {
         var index = await CreateIndexAsync(nameof(A_remote_index_reads_no_mapping_and_throws_without_the_option), "dot_product", ("same", [1, 0, 0, 0]));
-        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, "/_cluster/settings", /*lang=json,strict*/ """{"persistent":{"cluster.remote.self.seeds":["127.0.0.1:9300"]}}""");
-        for (var waited = 0; !(await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.GET, "/_remote/info")).Contains("\"connected\":true", StringComparison.Ordinal) && waited < 10000; waited += 100)
+        await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, "/_cluster/settings", /*lang=json,strict*/ """{"persistent":{"cluster.remote.self.seeds":["127.0.0.1:9300"]}}""");
+        for (var waited = 0; !(await ElasticsearchRequests.SendAsync(Client, HttpMethod.GET, "/_remote/info")).Contains("\"connected\":true", StringComparison.Ordinal) && waited < 10000; waited += 100)
         {
             await Task.Delay(100, Cancellation);
         }
@@ -581,7 +581,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     // The mapping of a vector field of 4 dimensions with the similarity, for PUT {index}/_mapping.
     private static string VectorField(string similarity)
         => /*lang=json,strict*/ """{"properties":{"vector":{"type":"dense_vector","dims":4,"similarity":"SIMILARITY","index_options":{"type":"flat"}}}}"""
-            .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
+            .Fill("SIMILARITY", similarity);
 
     // A vector of the dimensions whose first two values are the ones given, and the rest 0.
     private static ReadOnlyMemory<float> Vector(int dimensions, float first, float second)
@@ -631,9 +631,9 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
     {
         name = fixture.TestStore.AdjustCollectionName(name);
         var mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":"DIMENSIONS","element_type":"ELEMENT","similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}"""
-            .Replace("\"DIMENSIONS\"", dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("ELEMENT", elementType, StringComparison.Ordinal)
-            .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
+            .Fill("\"DIMENSIONS\"", dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Fill("ELEMENT", elementType)
+            .Fill("SIMILARITY", similarity);
         await ElasticsearchRequests.CreateIndexAsync(Client, name, mapping);
         await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same", /*lang=json,strict*/ """{"vector":[1,2,3,4]}""");
         return fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, Definition(distanceFunction, IndexKind.Flat, dimensions: 4));
@@ -647,7 +647,7 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         await ElasticsearchRequests.WriteDocumentAsync(Client, name, record.Key, $$"""{"vector":[{{string.Join(",", record.Vector.Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)))}}]}""");
         if (alias is not null)
         {
-            await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_alias/{alias}");
+            await ElasticsearchRequests.SendAsync(Client, HttpMethod.PUT, $"/{name}/_alias/{alias}");
         }
 
         return name;

@@ -46,10 +46,10 @@ public class ElasticsearchDateFilterTests(ElasticsearchFixture fixture) : IClass
     public async Task Date_on_the_whole_second(string filter)
     {
         var collection = await CreateCollectionAsync();
-        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).Order().ToList();
+        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
 
         var actual = (await collection.GetAsync(FilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
-            .Select(r => r.Key).Order().ToList();
+            .Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
 
         Assert.Equal(expected, actual);
     }

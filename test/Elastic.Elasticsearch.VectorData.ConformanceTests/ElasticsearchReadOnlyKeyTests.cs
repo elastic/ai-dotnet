@@ -279,7 +279,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         }
 
         // A request with the user of the container; a status that is not a success throws.
-        public Task<string> RequestAsync(Transport.HttpMethod method, string path, string? body = null)
+        public Task<string> RequestAsync(HttpMethod method, string path, string? body = null)
             => ElasticsearchRequests.SendAsync(Administrator, method, path, body);
 
         // Makes the writes of the connector visible to searches.
@@ -290,8 +290,8 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         // An index as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 created it for DotProductSimilarity, holding one record.
         public async Task CreateDotProductIndexAsync(string index)
         {
-            await RequestAsync(Transport.HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
-            await RequestAsync(Transport.HttpMethod.PUT, $"/{index}", ElasticsearchRequests.DotProductIndex);
+            await RequestAsync(HttpMethod.DELETE, $"/{index}?ignore_unavailable=true");
+            await RequestAsync(HttpMethod.PUT, $"/{index}", ElasticsearchRequests.DotProductIndex);
             await ElasticsearchRequests.WriteDocumentAsync(Administrator, index, "same");
         }
 
@@ -299,7 +299,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         public async Task<string> CreateReadOnlyApiKeyAsync(string index)
         {
             var body = await RequestAsync(
-                Transport.HttpMethod.POST,
+                HttpMethod.POST,
                 "/_security/api_key",
                 /*lang=json,strict*/ $$$$"""{"name":"read-only","role_descriptors":{"read":{"indices":[{"names":["{{{{index}}}}"],"privileges":["read"]}]}}}""");
             return System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("encoded").GetString()!;
@@ -310,7 +310,7 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
         {
             var id = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encodedKey)).Split(':')[0];
             var body = /*lang=json,strict*/ $$$$"""{"role_descriptors":{"read":{"indices":[{"names":["{{{{index}}}}"],"privileges":["read","view_index_metadata"]}]}}}""";
-            await RequestAsync(Transport.HttpMethod.PUT, $"/_security/api_key/{id}", body);
+            await RequestAsync(HttpMethod.PUT, $"/_security/api_key/{id}", body);
         }
     }
 }
