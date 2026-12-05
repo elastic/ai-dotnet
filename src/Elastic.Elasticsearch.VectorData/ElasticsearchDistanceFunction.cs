@@ -18,6 +18,11 @@ namespace Elastic.Elasticsearch.VectorData;
 /// </summary>
 internal sealed class ElasticsearchDistanceFunction
 {
+    // The names Elasticsearch gives the element types of a vector in a mapping, which leaves out float.
+    private const string Float = "float";
+    private const string Bfloat16 = "bfloat16";
+    private const string Byte = "byte";
+
     // The names Elasticsearch gives the similarities in a mapping.
     private const string Cosine = "cosine";
     private const string DotProduct = "dot_product";
@@ -103,9 +108,22 @@ internal sealed class ElasticsearchDistanceFunction
     /// <param name="indexName">The name of the index.</param>
     /// <param name="vectorProperty">The vector property the search runs on.</param>
     /// <param name="similarity">The name of the similarity of the field in the index, which can be one the connector does not know.</param>
-    /// <exception cref="InvalidOperationException">Thrown if the function cannot score the similarity.</exception>
-    public void EnsureScores(string indexName, VectorPropertyModel vectorProperty, string similarity)
+    /// <param name="elementType">The element type of the field in the index, or <see langword="null"/> for float.</param>
+    /// <exception cref="InvalidOperationException">Thrown if the function cannot score the similarity or the element type.</exception>
+    public void EnsureScores(string indexName, VectorPropertyModel vectorProperty, string similarity, string? elementType)
     {
+        // bfloat16 stores floats with less precision, and byte takes the formulas of float, except for dot_product, which
+        // Elasticsearch scales by the dimensions: 0.5 + dot product / (32768 * dimensions). Bit vectors score by their Hamming
+        // distance.
+        var element = elementType ?? Float;
+        if (element is not (Float or Bfloat16 or Byte) || (element == Byte && similarity == DotProduct))
+        {
+            throw new InvalidOperationException(
+                $"The index '{indexName}' has the element type '{element}' with the similarity '{similarity}' for " +
+                $"'{vectorProperty.StorageName}', whose score the distance function '{_name}' of '{vectorProperty.ModelName}' " +
+                "cannot take. Set SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
+        }
+
         if (_scoredSimilarities.Contains(similarity, StringComparer.Ordinal))
         {
             return;

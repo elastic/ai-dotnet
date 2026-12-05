@@ -47,11 +47,12 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 - The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
   `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
   for `EuclideanDistance` an exact match scores 0 instead of 1. To score, a search reads the similarity of the field
-  from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`, and
-  so do the indices of an alias or a pattern with different similarities. A key without the privilege
-  `view_index_metadata` cannot read the mapping, so every search then throws `InvalidOperationException`, which names
-  the privilege and `SemanticKernelConnectorCompatibility`. So does a search on an index of a remote cluster,
-  `cluster:index`, whose mapping no client can read.
+  from the mapping of the index. A similarity the distance function cannot score throws `InvalidOperationException`. So
+  do the indices of an alias or a pattern with different similarities, and the element types `bit` and `byte` with
+  `dot_product`, whose scores Elasticsearch computes another way. A key without the privilege `view_index_metadata`
+  cannot read the mapping, so every search then throws `InvalidOperationException`, which names the privilege and
+  `SemanticKernelConnectorCompatibility`. So does a search on an index of a remote cluster, `cluster:index`, whose
+  mapping no client can read.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
   instead of a `string`. A document id that is not a value of that type throws `VectorStoreException`.
 - An index kind or a distance function that Elasticsearch does not support throws `NotSupportedException` instead of

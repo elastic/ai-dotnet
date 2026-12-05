@@ -104,6 +104,62 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         Assert.Equal(["vector"], client.Fields);
     }
 
+    // Vectors of byte elements, which take whole numbers: cosine, l2_norm and max_inner_product score as for float. Elasticsearch
+    // 8.19.26 gives 0.8215879, 0.03846154 and 23 for these vectors, whose cosine is 0.64, squared distance 25 and dot product 22.
+    [Theory]
+    [InlineData("cosine", DistanceFunction.CosineSimilarity, 0.64d)]
+    [InlineData("l2_norm", DistanceFunction.EuclideanSquaredDistance, 25d)]
+    [InlineData("max_inner_product", DistanceFunction.DotProductSimilarity, 22d)]
+    public async Task Byte_vectors_score_where_the_formula_is_the_one_of_float(string similarity, string distanceFunction, double score)
+    {
+        var collection = await CreateElementIndexAsync($"byte_{similarity}", "byte", 4, similarity, distanceFunction);
+
+        var result = await collection.SearchAsync(new ReadOnlyMemory<float>([3, -2, 1, 5]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
+
+        Assert.Equal(score, Math.Round(result.Score!.Value, 2));
+    }
+
+    // Elasticsearch scores byte vectors with dot_product as 0.5 + dot product / (32768 * dimensions), whose float loses up to 2 of
+    // the dot product at 1024 dimensions: the search throws, where the formula of float would give 0.0003 for a dot product of 22.
+    [Fact]
+    public async Task Byte_vectors_with_dot_product_throw_InvalidOperationException()
+    {
+        var collection = await CreateElementIndexAsync("byte_dot_product", "byte", 4, "dot_product", DistanceFunction.DotProductSimilarity);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([3, -2, 1, 5]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("'byte'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("'dot_product'", exception.Message, StringComparison.Ordinal);
+    }
+
+    // Elasticsearch scores bit vectors, which take only l2_norm, by their Hamming distance: (bits - distance) / bits. No distance
+    // function gives that value, so the search throws.
+    [Fact]
+    public async Task Bit_vectors_throw_InvalidOperationException()
+    {
+        var collection = await CreateElementIndexAsync("bit_l2_norm", "bit", 32, "l2_norm", DistanceFunction.EuclideanDistance);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 2, 3, 5]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("'bit'", exception.Message, StringComparison.Ordinal);
+    }
+
+    // An element type the connector does not know cannot be scored either.
+    [Fact]
+    public async Task An_element_type_the_connector_does_not_know_throws_InvalidOperationException()
+    {
+        var name = await CreateIndexAsync("unknown_element_type", "cosine", ("same", [1, 0, 0, 0]));
+        var client = new CannedMappingClient(Client, Bfloat16Vector.Replace("bfloat16", "int2", StringComparison.Ordinal), null);
+        using var collection = new ElasticsearchDynamicCollection(() => client, name, new() { Definition = Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4) });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(Vector(4, 1, 0), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Contains("'int2'", exception.Message, StringComparison.Ordinal);
+    }
+
     // A similarity the connector does not know cannot be scored: the search says which one.
     [Fact]
     public async Task A_similarity_the_connector_does_not_know_throws_InvalidOperationException()
@@ -508,6 +564,20 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         ], Cancellation);
         await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
         return collection;
+    }
+
+    // An index created by hand with a vector field of the element type, holding the record [1, 2, 3, 4], and a dynamic collection
+    // on it with the distance function.
+    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateElementIndexAsync(string name, string elementType, int dimensions, string similarity, string distanceFunction)
+    {
+        name = fixture.TestStore.AdjustCollectionName(name);
+        var mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":"DIMENSIONS","element_type":"ELEMENT","similarity":"SIMILARITY","index_options":{"type":"flat"}}}}}"""
+            .Replace("\"DIMENSIONS\"", dimensions.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("ELEMENT", elementType, StringComparison.Ordinal)
+            .Replace("SIMILARITY", similarity, StringComparison.Ordinal);
+        await ElasticsearchRequests.CreateIndexAsync(Client, name, mapping);
+        await ElasticsearchRequests.SendAsync(Client, Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,2,3,4]}""");
+        return fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, Definition(distanceFunction, IndexKind.Flat, dimensions: 4));
     }
 
     // An index created by hand with a vector field of 4 dimensions and the similarity, holding one record, and in the alias if any.

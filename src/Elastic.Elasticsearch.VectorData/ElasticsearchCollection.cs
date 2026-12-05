@@ -799,26 +799,26 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         // The indices whose field is a vector: a kNN search finds nothing in an index without the field, and fails on a field of
-        // another type. Elasticsearch takes cosine where the mapping sets no similarity.
+        // another type. Elasticsearch takes cosine where the mapping sets no similarity, and float where it sets no element type.
         var vectors = mappings.GetField(vectorProperty.StorageName).Definitions.Where(definition => definition.Value.Type == DenseVectorType).ToList();
-        var similarities = vectors.GroupBy(definition => definition.Value.Similarity ?? "cosine", StringComparer.Ordinal).ToList();
+        var similarities = vectors.GroupBy(definition => (Similarity: definition.Value.Similarity ?? "cosine", ElementType: definition.Value.ElementType ?? "float")).ToList();
 
         if (similarities.Count > 1)
         {
-            var found = string.Join(", ", similarities.Select(similarity => $"'{similarity.Key}' in {string.Join(", ", similarity.Select(definition => $"'{definition.Key}'"))}"));
+            var found = string.Join(", ", similarities.Select(similarity => $"'{similarity.Key.Similarity}' with '{similarity.Key.ElementType}' in {string.Join(", ", similarity.Select(definition => $"'{definition.Key}'"))}"));
             throw new InvalidOperationException(
-                $"The indices of '{Name}' have different similarities for '{vectorProperty.StorageName}', {found}, so the distance function " +
-                $"of '{vectorProperty.ModelName}' cannot score all their hits. Search each index on its own, or set " +
+                $"The indices of '{Name}' have different similarities or element types for '{vectorProperty.StorageName}', {found}, so the " +
+                $"distance function of '{vectorProperty.ModelName}' cannot score all their hits. Search each index on its own, or set " +
                 "SemanticKernelConnectorCompatibility to get the Elasticsearch _score.");
         }
 
         if (similarities.Count == 1)
         {
-            function.EnsureScores(vectors[0].Key, vectorProperty, similarities[0].Key);
+            function.EnsureScores(vectors[0].Key, vectorProperty, similarities[0].Key.Similarity, vectors[0].Value.ElementType);
         }
 
         // Without a vector field the search finds nothing, unless the field comes in between.
-        return new HitScoring(function, similarities.Count == 1 ? similarities[0].Key : null, vectors.Select(definition => definition.Key).ToArray());
+        return new HitScoring(function, similarities.Count == 1 ? similarities[0].Key.Similarity : null, vectors.Select(definition => definition.Key).ToArray());
     }
 
     // A filter compares a decimal as a number, which takes the double field an index created by this version has. An index created
