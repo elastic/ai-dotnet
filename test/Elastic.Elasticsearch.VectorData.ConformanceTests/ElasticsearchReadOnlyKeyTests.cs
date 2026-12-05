@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Elastic.Clients.Elasticsearch;
+using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 using Elastic.Transport;
 
 using Microsoft.Extensions.VectorData;
@@ -78,6 +79,29 @@ public class ElasticsearchReadOnlyKeyTests(ElasticsearchReadOnlyKeyTests.Secured
             .SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).SingleAsync(Cancellation);
 
         Assert.Equal(1d, Math.Round(result.Score!.Value, 2));
+    }
+
+    // The search that cannot score throws before it searches, at every call.
+    [Fact]
+    public async Task SearchAsync_with_a_read_only_key_and_DotProductSimilarity_throws_before_searching()
+    {
+        const string name = "read_only_key_before_search";
+
+        const string mapping = /*lang=json,strict*/ """{"mappings":{"properties":{"vector":{"type":"dense_vector","dims":4,"index":true,"similarity":"dot_product","index_options":{"type":"flat"}}}}}""";
+        await elasticsearch.RequestAsync(Transport.HttpMethod.DELETE, $"/{name}");
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}", mapping);
+        await elasticsearch.RequestAsync(Transport.HttpMethod.PUT, $"/{name}/_doc/same?refresh=true", /*lang=json,strict*/ """{"vector":[1,0,0,0]}""");
+
+        var key = await elasticsearch.CreateReadOnlyApiKeyAsync(name);
+        var client = new CountingElasticsearchClient(elasticsearch.CreateClient(new ApiKey(key)));
+        using var collection = new ElasticsearchCollection<string, DotProductRecord>(() => client, name);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal(0, client.Searches);
     }
 
     // The privilege given after the error: the same collection reads the mapping at the next search, and scores right.

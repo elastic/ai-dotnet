@@ -428,11 +428,32 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         var vectorProperty = _model.GetVectorPropertyOrSingle(options);
-        var searchVector = await GetSearchVectorAsync(searchValue, vectorProperty, cancellationToken).ConfigureAwait(false);
+        var generator = GetEmbeddingGenerator(searchValue, vectorProperty);
 
         // Build filter queries.
 
         var filter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(options.Filter, _model);
+        var k = GetK(top, options.Skip);
+        var numCandidates = GetNumCandidates(top, options.Skip);
+
+        // A distance function Elasticsearch has no similarity for is an error of the model, which throws before any request.
+        if (!_semanticKernelConnectorCompatibility)
+        {
+            _ = ElasticsearchCollectionCreateMapping.GetSimilarityFunction(vectorProperty);
+        }
+
+        // The value of the distance function comes from the similarity of the index, or is the Elasticsearch _score as 0.3.1 returned
+        // it. A similarity the function cannot score fails every search, so it is checked before the vector is generated and the
+        // search runs.
+        var similarity = _semanticKernelConnectorCompatibility
+            ? default
+            : await GetIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
+        if (!_semanticKernelConnectorCompatibility)
+        {
+            ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(Name, vectorProperty, similarity);
+        }
+
+        var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
@@ -440,8 +461,8 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             QueryVector = searchVector,
             Filter = filter is null ? null : [filter],
-            K = GetK(top, options.Skip),
-            NumCandidates = GetNumCandidates(top, options.Skip)
+            K = k,
+            NumCandidates = numCandidates
         };
 
         // TODO: factors
@@ -462,14 +483,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
-        // The value of the distance function from the similarity of the index, or the Elasticsearch _score as 0.3.1 returned it.
-        var similarity = _semanticKernelConnectorCompatibility
-            ? default
-            : await GetIndexSimilarityAsync(vectorProperty, cancellationToken).ConfigureAwait(false);
-        if (!_semanticKernelConnectorCompatibility)
-        {
-            ElasticsearchCollectionCreateMapping.EnsureDistanceFunctionScoresSimilarity(Name, vectorProperty, similarity);
-        }
         var mappedResults = hits
             .Select(x => (Hit: x, Score: _semanticKernelConnectorCompatibility
                 ? x.Score
@@ -502,16 +515,20 @@ public class ElasticsearchCollection<TKey, TRecord> :
         ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         var vectorProperty = _model.GetVectorPropertyOrSingle<TRecord>(new() { VectorProperty = options.VectorProperty });
-        var searchVector = await GetSearchVectorAsync(searchValue, vectorProperty, cancellationToken).ConfigureAwait(false);
+        var generator = GetEmbeddingGenerator(searchValue, vectorProperty);
         var textDataProperty = _model.GetFullTextDataPropertyOrSingle(options.AdditionalProperty);
 
         // Build filter queries.
 
         var filter = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings).Translate(options.Filter, _model);
+        var k = GetK(top, options.Skip);
+        var numCandidates = GetNumCandidates(top, options.Skip);
+
+        var searchVector = await GetSearchVectorAsync(searchValue, generator, cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
-        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: GetK(top, options.Skip), numCandidates: GetNumCandidates(top, options.Skip))
+        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: k, numCandidates: numCandidates)
         {
             QueryVector = searchVector,
             Filter = filter is null ? null : [filter]
@@ -539,7 +556,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     options.IncludeVectors ? null : _vectorFields,
                     options.Skip,
                     top,
-                    GetK(top, options.Skip),
+                    k,
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
@@ -678,7 +695,22 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
     }
 
-    private static async ValueTask<ICollection<float>> GetSearchVectorAsync<TInput>(TInput searchValue, VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
+    // The embedding generator of the property for a search value that is not a vector, and null for a vector. A value that is neither
+    // throws here, before the search reads the mapping, generates the vector or searches.
+    private static IEmbeddingGenerator<TInput, Embedding<float>>? GetEmbeddingGenerator<TInput>(TInput searchValue, VectorPropertyModel vectorProperty)
+        where TInput : notnull
+        => searchValue switch
+        {
+            IEnumerable<float> or ReadOnlyMemory<float> or Embedding<float> => null,
+            _ when vectorProperty.EmbeddingGenerator is IEmbeddingGenerator<TInput, Embedding<float>> generator => generator,
+
+            _ => vectorProperty.EmbeddingGenerator is null
+                ? throw new NotSupportedException(VectorDataStrings.InvalidSearchInputAndNoEmbeddingGeneratorWasConfigured(searchValue.GetType(), ElasticsearchModelBuilder.SupportedVectorTypes))
+                : throw new InvalidOperationException(VectorDataStrings.IncompatibleEmbeddingGeneratorWasConfiguredForInputType(typeof(TInput), vectorProperty.EmbeddingGenerator.GetType()))
+        };
+
+    // The search value as a vector, or the vector the generator from GetEmbeddingGenerator makes from it, which usually calls a service.
+    private static async ValueTask<ICollection<float>> GetSearchVectorAsync<TInput>(TInput searchValue, IEmbeddingGenerator<TInput, Embedding<float>>? generator, CancellationToken cancellationToken)
         where TInput : notnull
     {
         if (searchValue is ICollection<float> collection)
@@ -695,12 +727,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         {
             ReadOnlyMemory<float> r => r,
             Embedding<float> e => e.Vector,
-            _ when vectorProperty.EmbeddingGenerator is IEmbeddingGenerator<TInput, Embedding<float>> generator
-                => await generator.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false),
-
-            _ => vectorProperty.EmbeddingGenerator is null
-                ? throw new NotSupportedException(VectorDataStrings.InvalidSearchInputAndNoEmbeddingGeneratorWasConfigured(searchValue.GetType(), ElasticsearchModelBuilder.SupportedVectorTypes))
-                : throw new InvalidOperationException(VectorDataStrings.IncompatibleEmbeddingGeneratorWasConfiguredForInputType(typeof(TInput), vectorProperty.EmbeddingGenerator.GetType()))
+            _ => await generator!.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false)
         };
 
         return MemoryMarshal.TryGetArray(memory, out var segment) && segment.Count == segment.Array!.Length

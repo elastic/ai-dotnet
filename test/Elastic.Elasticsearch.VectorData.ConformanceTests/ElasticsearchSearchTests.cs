@@ -123,6 +123,36 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Contains("9995", skip.Message, StringComparison.Ordinal);
     }
 
+    // An argument the search cannot take throws before any request: before the read of the mapping, before the embedding generator,
+    // which usually calls a service, and before the search.
+    [Fact]
+    public async Task Searches_check_the_arguments_before_any_request()
+    {
+        var name = fixture.TestStore.AdjustCollectionName(nameof(Searches_check_the_arguments_before_any_request));
+        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
+        var generator = new CountingEmbeddingGenerator();
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, name, new() { EmbeddingGenerator = generator });
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync("[1, 0, 0, 0]", top: 10_001, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.SearchAsync("[1, 0, 0, 0]", top: 10, new() { Skip = 9_995 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.SearchAsync("[1, 0, 0, 0]", top: 1, new() { Filter = r => r.Text.Contains("foo") }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.SearchAsync(42, top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 10_001, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 10, new() { Skip = 9_995 }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 1, new() { Filter = r => r.Text.Contains("foo") }, Cancellation).ToListAsync(Cancellation).AsTask());
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => collection.HybridSearchAsync("[1, 0, 0, 0]", ["foo"], top: 1, new() { AdditionalProperty = r => r.Tag }, Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal((0, 0, 0), (generator.Calls, client.Reads, client.Searches));
+    }
+
     // An index created with dot_product, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did for DotProductSimilarity: the
     // score follows the similarity of the index, not the one the connector would create.
     [Fact]
@@ -196,6 +226,60 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
 
         await Assert.ThrowsAsync<NotSupportedException>(
             () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
+    // A similarity the distance function cannot score, and a distance function Elasticsearch has no similarity for, fail every
+    // search: the search throws before it generates the vector and before it searches.
+    [Theory]
+    [InlineData("l2_norm", DistanceFunction.CosineSimilarity, typeof(InvalidOperationException))]
+    [InlineData("cosine", DistanceFunction.ManhattanDistance, typeof(NotSupportedException))]
+    public async Task SearchAsync_checks_the_similarity_before_generating_the_vector_and_searching(string similarity, string distanceFunction, Type exception)
+    {
+        var name = (await CreateIndexAsync(similarity, distanceFunction)).Name;
+        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
+        var generator = new CountingEmbeddingGenerator();
+        using var collection = new ElasticsearchCollection<string, TextRecord>(() => client, name, new()
+        {
+            EmbeddingGenerator = generator,
+            Definition = new()
+            {
+                Properties =
+                [
+                    new VectorStoreKeyProperty(nameof(TextRecord.Key), typeof(string)),
+                    new VectorStoreVectorProperty(nameof(TextRecord.Vector), typeof(string), 4) { DistanceFunction = distanceFunction, IndexKind = IndexKind.Flat }
+                ]
+            }
+        });
+
+        await Assert.ThrowsAsync(exception, () => collection.SearchAsync("[1, 0, 0, 0]", top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal((0, 0), (generator.Calls, client.Searches));
+    }
+
+    // A distance function Elasticsearch has no similarity for is an error of the model: it throws before any request, also on an
+    // index that does not exist.
+    [Fact]
+    public async Task SearchAsync_throws_NotSupportedException_for_an_unsupported_distance_function_before_any_request()
+    {
+        var name = fixture.TestStore.AdjustCollectionName("unsupported_function_missing_index");
+        await ElasticsearchTestStore.Instance.Client.Indices.DeleteAsync(name, r => r.IgnoreUnavailable(true), Cancellation);
+        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
+        using var collection = new ElasticsearchCollection<string, Record>(() => client, name, new()
+        {
+            Definition = new()
+            {
+                Properties =
+                [
+                    new VectorStoreKeyProperty(nameof(Record.Key), typeof(string)),
+                    new VectorStoreVectorProperty(nameof(Record.Vector), typeof(ReadOnlyMemory<float>), 4) { DistanceFunction = DistanceFunction.ManhattanDistance }
+                ]
+            }
+        });
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.SearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), top: 1, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal((0, 0), (client.Reads, client.Searches));
     }
 
     // An index created by hand with a similarity, and a dynamic collection on it with a distance function.
@@ -322,5 +406,21 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
 
         [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Hnsw)]
         public ReadOnlyMemory<float> Vector { get; set; }
+    }
+
+    // A record whose vector the embedding generator makes from a text.
+    public sealed class TextRecord
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreData(IsFullTextIndexed = true)]
+        public string Text { get; set; } = "";
+
+        [VectorStoreData]
+        public string Tag { get; set; } = "";
+
+        [VectorStoreVector(4, DistanceFunction = DistanceFunction.CosineSimilarity, IndexKind = IndexKind.Flat)]
+        public string? Vector { get; set; }
     }
 }
