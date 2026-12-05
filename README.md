@@ -87,6 +87,10 @@ characteristics.
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
 | ScoreThreshold supported?             | In `SearchAsync`. `HybridSearchAsync` scores with reciprocal rank fusion and throws `NotSupportedException`.                                                                                                       |
 
+In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
+`Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do not
+count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.
+
 ## Getting Started
 
 ### Setting up Elasticsearch
