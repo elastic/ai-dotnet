@@ -130,6 +130,17 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
     public static TheoryData<string> DateAndDecimalFilters => [.. DateAndDecimalFilterExpressions.Keys];
 
+    // The type of the values of each filter, as 0.3.1 names it.
+    private static readonly Dictionary<string, string> DateAndDecimalFilterTypes = new()
+    {
+        ["DateTime Contains"] = "DateTime",
+        ["DateTime Any"] = "DateTime",
+        ["DateTimeOffset Contains"] = "DateTimeOffset",
+        ["DateTimeOffset Any"] = "DateTimeOffset",
+        ["decimal Contains"] = "Decimal",
+        ["decimal Any"] = "Decimal",
+    };
+
     // The text of a date or a decimal can differ for equal values: another offset or kind, or 8.50 for 8.5.
     private static readonly Dictionary<string, Expression<Func<Record, bool>>> DateAndDecimalFilterExpressions = new()
     {
@@ -164,6 +175,22 @@ public class ElasticsearchListFilterTests(ElasticsearchFixture fixture) : IClass
 
         await Assert.ThrowsAsync<NotSupportedException>(
             () => collection.GetAsync(DateAndDecimalFilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+    }
+
+    // With SemanticKernelConnectorCompatibility the filters on a list of dates or decimals throw the exception and the message of
+    // 0.3.1, whose request could not take these values.
+    [Theory]
+    [MemberData(nameof(DateAndDecimalFilters))]
+    public async Task Compatibility_throws_the_message_of_0_3_1_for_a_list_of_dates_or_decimals(string filter)
+    {
+        var name = (await CreateCollectionAsync()).Name;
+        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = true }).GetCollection<string, Record>(name);
+        var type = DateAndDecimalFilterTypes[filter];
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            () => collection.GetAsync(DateAndDecimalFilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+
+        Assert.Equal($"Unsupported value type '{type}'.", exception.Message);
     }
 
     // Elasticsearch does not index the null elements of a list, so no query finds a record by one: a null among the values throws

@@ -319,11 +319,18 @@ internal sealed class ElasticsearchFilterTranslator :
     /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.
     /// </summary>
     private FieldValue ToListElementValue(object? value)
-        => value is DateTime or DateTimeOffset or decimal
-            ? throw new NotSupportedException(
-                $"A filter on the elements of a list of {value.GetType().Name} is not supported: Elasticsearch indexes a list as keyword, " +
-                $"so an element compares as text, and the text of a {value.GetType().Name} can differ for equal values.")
-            : ToFieldValue(value);
+    {
+        if (value is not (DateTime or DateTimeOffset or decimal))
+        {
+            return ToFieldValue(value);
+        }
+
+        // With the option, the exception and the message of 0.3.1, whose request could not take these values.
+        throw new NotSupportedException(_semanticKernelConnectorCompatibility
+            ? $"Unsupported value type '{value.GetType().Name}'."
+            : $"A filter on the elements of a list of {value.GetType().Name} is not supported: Elasticsearch indexes a list as keyword, " +
+              $"so an element compares as text, and the text of a {value.GetType().Name} can differ for equal values.");
+    }
 
     /// <summary>
     /// Gets the value to compare an element of a list field with in <c>Any</c>. A <see cref="float" />, a <see cref="double" /> or
