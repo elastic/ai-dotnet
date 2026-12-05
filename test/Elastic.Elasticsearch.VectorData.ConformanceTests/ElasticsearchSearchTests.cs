@@ -39,12 +39,13 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
         Assert.Equal(Enumerable.Range(6, 10).Select(i => $"r{i}"), results.Select(r => r.Record.Key));
     }
 
+    // A keyword no record has, so the kNN part alone finds the records, and k and num_candidates decide how many.
     [Fact]
     public async Task HybridSearchAsync_returns_top_records_above_10()
     {
         var collection = await CreateCollectionAsync(nameof(HybridSearchAsync_returns_top_records_above_10));
 
-        var results = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: RecordCount, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var results = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["bar"], top: RecordCount, cancellationToken: Cancellation).ToListAsync(Cancellation);
 
         Assert.Equal(RecordCount, results.Select(r => r.Record.Key).Distinct().Count());
     }
@@ -54,9 +55,10 @@ public class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixt
     {
         var collection = await CreateCollectionAsync(nameof(HybridSearchAsync_returns_top_records_after_Skip));
 
-        var all = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: RecordCount, cancellationToken: Cancellation).ToListAsync(Cancellation);
-        var results = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["foo"], top: 10, new() { Skip = 5 }, Cancellation).ToListAsync(Cancellation);
+        var all = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["bar"], top: RecordCount, cancellationToken: Cancellation).ToListAsync(Cancellation);
+        var results = await ((IKeywordHybridSearchable<Record>)collection).HybridSearchAsync(new ReadOnlyMemory<float>([1, 0, 0, 0]), ["bar"], top: 10, new() { Skip = 5 }, Cancellation).ToListAsync(Cancellation);
 
+        Assert.Equal(10, results.Count);
         Assert.Equal(all.Skip(5).Take(10).Select(r => r.Record.Key), results.Select(r => r.Record.Key));
     }
 
