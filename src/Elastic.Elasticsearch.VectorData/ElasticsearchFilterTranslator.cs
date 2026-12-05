@@ -6,6 +6,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
@@ -90,6 +91,8 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query GenerateEqual(PropertyModel property, object? value, bool negated = false)
     {
+        RejectPropertyConverter(property, comparesNull: value is null);
+
         CompareDecimal(property, value);
 
         Query coreQuery = value is null
@@ -112,6 +115,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)
     {
+        RejectPropertyConverter(property);
         CompareDecimal(property, value, ordering: true);
 
         // A date with milliseconds, or Elasticsearch rounds the bound to the end of its second.
@@ -179,6 +183,8 @@ internal sealed class ElasticsearchFilterTranslator :
             throw new NotSupportedException("Unsupported method call: Enumerable.Any.");
         }
 
+        RejectPropertyConverter(property);
+
         // The source serializer writes a byte[] as base64 text, so Elasticsearch has no element of it to compare.
         if (property.Type == typeof(byte[]))
         {
@@ -221,6 +227,8 @@ internal sealed class ElasticsearchFilterTranslator :
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
+                RejectPropertyConverter(enumerableProperty);
+
                 return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([ToListElementValue(constant.Value)]));
             }
 
@@ -258,6 +266,8 @@ internal sealed class ElasticsearchFilterTranslator :
                 throw new NotSupportedException("Unsupported item type in Contains filter.");
             }
 
+            RejectPropertyConverter(property);
+
             var values = new List<FieldValue>();
 
             foreach (var element in elements)
@@ -268,6 +278,46 @@ internal sealed class ElasticsearchFilterTranslator :
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
         }
+    }
+
+    /// <summary>
+    /// Throws for a filter on a property with a <see cref="JsonConverterAttribute" />: the converter can store a text that the
+    /// value of the filter is not, such as a <see cref="Guid" /> without hyphens, so the filter would find the wrong records.
+    /// A converter of the source serializer writes the value of the filter too, so it does not throw. A comparison with
+    /// <c>null</c> compares the presence of the field, so it does not throw, unless the converter handles <c>null</c> and can
+    /// store a value for it. SemanticKernelConnectorCompatibility sends the value, as
+    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.
+    /// </summary>
+    private void RejectPropertyConverter(PropertyModel property, bool comparesNull = false)
+    {
+        if (_semanticKernelConnectorCompatibility
+            || property.PropertyInfo?.GetCustomAttributes(typeof(JsonConverterAttribute), inherit: true).FirstOrDefault() is not JsonConverterAttribute attribute)
+        {
+            return;
+        }
+
+        if (!comparesNull || HandlesNull(attribute, property.Type))
+        {
+            throw new NotSupportedException(
+                $"A filter on the property '{property.ModelName}' is not supported: its [JsonConverter] can store a text that the value of the filter is not, so the filter could find the wrong records.");
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the converter of a <see cref="JsonConverterAttribute" /> handles <c>null</c>, and so
+    /// can store a value for it. A converter whose <c>HandleNull</c> cannot be read counts as one that handles it.
+    /// </summary>
+    private static bool HandlesNull(JsonConverterAttribute attribute, Type type)
+    {
+        var converter = attribute.ConverterType is { } converterType
+            ? Activator.CreateInstance(converterType) as JsonConverter
+            : attribute.CreateConverter(type);
+        if (converter is JsonConverterFactory factory)
+        {
+            converter = factory.CreateConverter(Nullable.GetUnderlyingType(type) ?? type, JsonSerializerOptions.Default);
+        }
+
+        return converter?.GetType().GetProperty("HandleNull")?.GetValue(converter) is not false;
     }
 
     /// <summary>

@@ -81,7 +81,8 @@ and no operation reads the mapping. What 0.3.1 refused or got wrong keeps workin
 distance functions `CosineDistance`, `NegativeDotProductSimilarity` and `EuclideanSquaredDistance`; and a search that
 asks for more than 10 records, whose `top` and `Skip` are checked before the request. With it, a filter compares a
 `decimal` as 0.3.1 did: an equality or `Contains` throws `NotSupportedException`, and an ordering compares the text of
-the `keyword` field of 0.3.1, so `10` is less than `9.5`.
+the `keyword` field of 0.3.1, so `10` is less than `9.5`. A filter on a property with a `[JsonConverter]` sends the
+value, as 0.3.1 did, and finds nothing where the converter stored another text.
 
 ## Overview
 
@@ -111,8 +112,12 @@ count. `string.Contains` on a full-text property is not supported in a filter; `
 `Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list is
 indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts.
 A `null` among the values of `Any` with `Contains` throws `NotSupportedException`, since Elasticsearch does not index the
-`null` elements of a list. A search throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top`
-and `Skip` together above the 10,000 nearest neighbors Elasticsearch finds.
+`null` elements of a list. A filter that compares a property with a `[JsonConverter]` to a value throws
+`NotSupportedException`: the converter can store a text that the value of the filter is not, such as a `Guid` without
+hyphens. A comparison with `null` works, since it compares the presence of the field, unless the converter handles
+`null`. A converter of the source serializer writes the value of the filter too, so a filter on its type works. A search
+throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000
+nearest neighbors Elasticsearch finds.
 
 ## Getting Started
 
