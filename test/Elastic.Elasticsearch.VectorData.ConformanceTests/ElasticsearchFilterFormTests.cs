@@ -21,9 +21,9 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
 
     private static readonly Record[] Records =
     [
-        new() { Key = "five", Count = 5, Price = 5.5m, Created = Created.AddDays(-1), Vector = new float[] { 1, 0, 0, 0 } },
-        new() { Key = "seven", Count = 7, Price = 7.5m, Created = Created, Vector = new float[] { 0, 1, 0, 0 } },
-        new() { Key = "nine", Count = 9, Price = 9.5m, Created = Created.AddDays(1), Vector = new float[] { 0, 0, 1, 0 } },
+        new() { Key = "five", Count = 5, NullableCount = 5, NullableFlag = true, Price = 5.5m, Created = Created.AddDays(-1), Vector = new float[] { 1, 0, 0, 0 } },
+        new() { Key = "seven", Count = 7, NullableCount = 7, NullableFlag = false, Price = 7.5m, Created = Created, Vector = new float[] { 0, 1, 0, 0 } },
+        new() { Key = "nine", Count = 9, NullableCount = null, NullableFlag = null, Price = 9.5m, Created = Created.AddDays(1), Vector = new float[] { 0, 0, 1, 0 } },
     ];
 
     public static TheoryData<string> Filters => [.. FilterExpressions.Keys];
@@ -39,6 +39,15 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         ["7.5 >= Price"] = r => 7.5m >= r.Price,
         ["created < Created"] = r => Created < r.Created,
         ["created >= Created"] = r => Created >= r.Created,
+
+        // A value compared with a nullable property: C# writes the 7 of r.NullableCount == 7 as Convert(7, int?).
+        ["NullableCount == 7"] = r => r.NullableCount == 7,
+        ["7 == NullableCount"] = r => 7 == r.NullableCount,
+        ["NullableCount != 7"] = r => r.NullableCount != 7,
+        ["NullableCount > 6"] = r => r.NullableCount > 6,
+        ["6 < NullableCount"] = r => 6 < r.NullableCount,
+        ["NullableFlag == true"] = r => r.NullableFlag == true,
+        ["Contains NullableCount"] = r => new int?[] { 7 }.Contains(r.NullableCount),
     };
 
     [Theory]
@@ -56,7 +65,7 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
 
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
-        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName("filterforms"));
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName("filterforms_2"));
         if (!await collection.CollectionExistsAsync(Cancellation))
         {
             await collection.EnsureCollectionExistsAsync(Cancellation);
@@ -74,6 +83,12 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
 
         [VectorStoreData(IsIndexed = true)]
         public int Count { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public int? NullableCount { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public bool? NullableFlag { get; set; }
 
         [VectorStoreData(IsIndexed = true)]
         public decimal Price { get; set; }
