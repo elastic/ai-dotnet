@@ -106,6 +106,13 @@ characteristics.
 | HybridSearch supported?               | Yes                                                                                                                                                                                                              |
 | ScoreThreshold supported?             | In `SearchAsync`. `HybridSearchAsync` scores with reciprocal rank fusion and throws `NotSupportedException`.                                                                                                       |
 
+The score of `SearchAsync` comes from the Elasticsearch `_score`, a float, which loses the distances close to the query:
+against Elasticsearch 8.19, an `EuclideanDistance` below about 0.0002, a `EuclideanSquaredDistance` or a
+`CosineDistance` below about 0.0000001 comes back as 0, and a similarity that close to 1 as 1. With `ScoreThreshold`,
+the search gets the vector of every hit, compares the threshold with the value of the distance function computed from
+it, and returns that value as the score. In an index that quantizes the vectors (`int8` and `int4` index kinds),
+Elasticsearch scores the best candidates again from their vectors.
+
 In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
 `Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do not
 count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.

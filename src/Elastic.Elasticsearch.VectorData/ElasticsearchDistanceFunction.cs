@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 using Elastic.Clients.Elasticsearch.Mapping;
@@ -166,6 +167,38 @@ internal sealed class ElasticsearchDistanceFunction
 
         return _fromSimilarityValue(value);
     }
+
+    /// <summary>
+    /// Gets the value of the function for a stored vector, computed in double from the vector and the query, without the
+    /// precision the float <c>_score</c> loses close to the query, nor the approximation of a quantized index.
+    /// </summary>
+    /// <param name="query">The vector of the query.</param>
+    /// <param name="stored">The vector of the record, as the document stores it.</param>
+    /// <returns>The value of the function.</returns>
+    public double Exact(IReadOnlyList<float> query, IReadOnlyList<double> stored)
+    {
+        double dot = 0, queryLength = 0, storedLength = 0, squaredDistance = 0;
+        for (var i = 0; i < query.Count; i++)
+        {
+            dot += query[i] * stored[i];
+            queryLength += (double)query[i] * query[i];
+            storedLength += stored[i] * stored[i];
+            squaredDistance += (query[i] - stored[i]) * (query[i] - stored[i]);
+        }
+
+        var value = ReferenceEquals(_scoredSimilarities, CosineSimilarities) ? dot / Math.Sqrt(queryLength * storedLength)
+            : ReferenceEquals(_scoredSimilarities, EuclideanSimilarities) ? squaredDistance
+            : dot;
+
+        return _fromSimilarityValue(value);
+    }
+
+    /// <summary>
+    /// Sorts values of the function from the best: the lowest for a distance, and the highest for a similarity.
+    /// </summary>
+    /// <param name="value">The value of the function.</param>
+    /// <returns>The key that sorts the values from the best.</returns>
+    public double BestFirst(double value) => _lowerIsBetter ? value : -value;
 
     /// <summary>
     /// Gets whether a value of the function meets a score threshold: at most the threshold for a distance, and at least it for a

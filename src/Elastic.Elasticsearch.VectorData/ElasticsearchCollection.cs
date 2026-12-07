@@ -474,15 +474,20 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build search query.
 
+        // A quantized index (int8, int4) ranks by approximate scores: Elasticsearch scores the best candidates again from their
+        // vectors, which it ignores for an index that does not quantize. 0.3.1 returned the _score of the quantized vectors.
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
             QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
             K = k,
-            NumCandidates = numCandidates
+            NumCandidates = numCandidates,
+            RescoreVector = function is null ? null : new RescoreVector(RescoreOversample)
         };
 
-        // TODO: factors
+        // The float _score loses a distance close to the query: a threshold compares the value of the function computed from the
+        // vector of each hit, which the search gets for it.
+        var exactScores = function is not null && options.ScoreThreshold is not null;
 
         // Execute search query.
 
@@ -492,7 +497,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     Name,
                     knnQuery,
                     null,
-                    options.IncludeVectors ? null : _vectorFields,
+                    options.IncludeVectors || exactScores ? null : _vectorFields,
                     options.Skip,
                     top,
                     cancellationToken: cancellationToken))
@@ -502,8 +507,12 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
-        var mappedResults = hits
-            .Select(x => (Hit: x, Score: scoring.Score(x.Score)))
+        var scored = exactScores
+            ? hits.Select(x => (Hit: x, Score: (double?)function!.Exact(queryVector as IReadOnlyList<float> ?? [.. queryVector], StoredVector(x, vectorProperty))))
+                .OrderBy(x => function!.BestFirst(x.Score!.Value))
+            : hits.Select(x => (Hit: x, Score: scoring.Score(x.Score)));
+
+        var mappedResults = scored
             .Where(x => options.ScoreThreshold is not { } threshold || scoring.MeetsThreshold(x.Score, threshold))
             .Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
@@ -946,6 +955,17 @@ public class ElasticsearchCollection<TKey, TRecord> :
         public bool Covers(string index)
             => (decimalIndices is null || decimalIndices.Contains(index, StringComparer.Ordinal)) && Scoring.Covers(index);
     }
+
+    // How many more candidates than k Elasticsearch scores again from their vectors in a quantized index, as it does for bbq.
+    private const float RescoreOversample = 3;
+
+    // The vector of a hit as the document stores it, which a threshold compares the query with.
+    private double[] StoredVector(Hit<JsonObject> hit, VectorPropertyModel vectorProperty)
+        => hit.Source?[vectorProperty.StorageName] is JsonArray vector && vector.All(value => value is JsonValue)
+            ? vector.Select(value => value!.GetValue<double>()).ToArray()
+            : throw new InvalidOperationException(
+                $"The record '{hit.Id}' of '{Name}' has no vector '{vectorProperty.StorageName}' of numbers in its source, which a score " +
+                "threshold compares with the query: the float score of Elasticsearch loses the distances close to the query.");
 
     // A hybrid search scores with reciprocal rank fusion, not with the distance function: a threshold can't be compared with it.
     private static void ThrowIfScoreThresholdSet(double? scoreThreshold)
