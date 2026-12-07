@@ -26,6 +26,8 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         new() { Key = "nine", Count = 9, NullableCount = null, NullableFlag = null, Price = 9.5m, Created = Created.AddDays(1), Vector = new float[] { 0, 0, 1, 0 } },
     ];
 
+    private static readonly int?[] NullAndFive = [null, 5];
+
     public static TheoryData<string> Filters => [.. FilterExpressions.Keys];
 
     private static readonly Dictionary<string, Expression<Func<Record, bool>>> FilterExpressions = new()
@@ -48,6 +50,12 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         ["6 < NullableCount"] = r => 6 < r.NullableCount,
         ["NullableFlag == true"] = r => r.NullableFlag == true,
         ["Contains NullableCount"] = r => new int?[] { 7 }.Contains(r.NullableCount),
+
+        // null among the values of a Contains: the records without the value.
+        ["Contains null"] = r => new int?[] { null }.Contains(r.NullableCount),
+        ["Contains 7 and null"] = r => new int?[] { 7, null }.Contains(r.NullableCount),
+        ["Contains captured null"] = r => NullAndFive.Contains(r.NullableCount),
+        ["not Contains 7 and null"] = r => !new int?[] { 7, null }.Contains(r.NullableCount),
     };
 
     [Theory]

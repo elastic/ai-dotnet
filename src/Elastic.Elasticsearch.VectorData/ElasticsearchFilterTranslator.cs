@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Linq.Expressions;
@@ -291,14 +290,19 @@ internal sealed class ElasticsearchFilterTranslator :
                 return new BoolQuery { Should = elementList.Select(element => GenerateEqual(property, element)).ToArray(), MinimumShouldMatch = 1 };
             }
 
-            var values = new List<FieldValue>();
-
-            foreach (var element in elementList)
+            var values = elementList.Where(element => element is not null).Select(ToFieldValue).ToArray();
+            Query terms = new TermsQuery(property.StorageName, new TermsQueryField(values));
+            if (!elementList.Contains(null))
             {
-                values.Add(ToFieldValue(element));
+                return terms;
             }
 
-            return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
+            // null is the records without the field, which a terms query does not take: Elasticsearch answers 400 for it.
+            Query missing = new BoolQuery { MustNot = [new ExistsQuery(property.StorageName)] };
+
+            return values.Length == 0
+                ? missing
+                : new BoolQuery { Should = [terms, missing], MinimumShouldMatch = 1 };
         }
     }
 
