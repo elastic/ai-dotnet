@@ -47,17 +47,24 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
     // The index kinds that quantize the vectors: the read takes the similarity whatever the index options, and the scores are
     // close to the exact ones. bbq takes 64 dimensions or more, and int4 an even number. The vectors are dense, since int4 ranks
-    // vectors of mostly zeros wrong.
+    // vectors of mostly zeros wrong. A refresh of Elasticsearch can come between the two records and put each in a segment of
+    // its own, which quantizes it alone: the test writes them so too.
     [Theory]
-    [InlineData("int8_hnsw")]
-    [InlineData("int4_hnsw")]
-    [InlineData("bbq_hnsw")]
-    [InlineData("int8_flat")]
-    [InlineData("int4_flat")]
-    [InlineData("bbq_flat")]
-    public async Task The_index_kinds_that_quantize_score_by_the_distance_function(string indexKind)
+    [InlineData("int8_hnsw", false)]
+    [InlineData("int4_hnsw", false)]
+    [InlineData("bbq_hnsw", false)]
+    [InlineData("int8_flat", false)]
+    [InlineData("int4_flat", false)]
+    [InlineData("bbq_flat", false)]
+    [InlineData("int8_hnsw", true)]
+    [InlineData("int4_hnsw", true)]
+    [InlineData("bbq_hnsw", true)]
+    [InlineData("int8_flat", true)]
+    [InlineData("int4_flat", true)]
+    [InlineData("bbq_flat", true)]
+    public async Task The_index_kinds_that_quantize_score_by_the_distance_function(string indexKind, bool twoSegments)
     {
-        var collection = await CreateCollectionAsync($"kind_{indexKind}", DistanceFunction.CosineSimilarity, indexKind, dimensions: 64);
+        var collection = await CreateCollectionAsync($"kind_{indexKind}", DistanceFunction.CosineSimilarity, indexKind, dimensions: 64, twoSegments);
 
         var results = await collection.SearchAsync(DenseVector(64, 1, 0), top: 2, cancellationToken: Cancellation).ToListAsync(Cancellation);
 
@@ -715,11 +722,20 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
         return vector;
     }
 
-    // The same in a dense basis of unit vectors: the first has every value equal, and the second alternates its sign.
+    // The same in a dense basis of unit vectors: the first takes the values 1 to 4 in turn, and the second alternates its sign,
+    // made orthogonal to the first. A vector whose values are all equal, quantized alone in a segment by int4, scores 0.
     private static ReadOnlyMemory<float> DenseVector(int dimensions, float first, float second)
     {
-        var value = (float)(1 / Math.Sqrt(dimensions));
-        return Enumerable.Range(0, dimensions).Select(i => (first * value) + (second * (i % 2 == 0 ? value : -value))).ToArray();
+        var u = Enumerable.Range(0, dimensions).Select(i => 1d + (i % 4)).ToArray();
+        var uNorm = Math.Sqrt(u.Sum(x => x * x));
+        u = u.Select(x => x / uNorm).ToArray();
+
+        var v = Enumerable.Range(0, dimensions).Select(i => i % 2 == 0 ? 1d : -1d).ToArray();
+        var projection = v.Zip(u, (a, b) => a * b).Sum();
+        v = v.Zip(u, (a, b) => a - (projection * b)).ToArray();
+        var vNorm = Math.Sqrt(v.Sum(x => x * x));
+
+        return u.Zip(v, (a, b) => (float)((first * a) + (second * b / vNorm))).ToArray();
     }
 
     private static VectorStoreCollectionDefinition Definition(string distanceFunction, string indexKind, int dimensions) => new()
@@ -733,17 +749,27 @@ public class ElasticsearchMappingReadTests(ElasticsearchFixture fixture) : IClas
 
     // A collection the connector creates, with the records "same", the first unit vector, and "other", at a dot product of 0.6 and
     // a distance of the square root of 0.8 from it: sparse vectors for 4 dimensions, dense ones for more.
-    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateCollectionAsync(string name, string distanceFunction, string indexKind, int dimensions)
+    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateCollectionAsync(string name, string distanceFunction, string indexKind, int dimensions, bool twoSegments = false)
     {
         Func<int, float, float, ReadOnlyMemory<float>> vector = dimensions == 4 ? Vector : DenseVector;
         var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(fixture.TestStore.AdjustCollectionName(name), Definition(distanceFunction, indexKind, dimensions));
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
-        await collection.UpsertAsync(
-        [
-            new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = vector(dimensions, 1, 0) },
-            new Dictionary<string, object?> { ["Key"] = "other", ["Vector"] = vector(dimensions, 0.6f, 0.8f) },
-        ], Cancellation);
+        if (twoSegments)
+        {
+            await collection.UpsertAsync(new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = vector(dimensions, 1, 0) }, Cancellation);
+            await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
+            await collection.UpsertAsync(new Dictionary<string, object?> { ["Key"] = "other", ["Vector"] = vector(dimensions, 0.6f, 0.8f) }, Cancellation);
+        }
+        else
+        {
+            await collection.UpsertAsync(
+            [
+                new Dictionary<string, object?> { ["Key"] = "same", ["Vector"] = vector(dimensions, 1, 0) },
+                new Dictionary<string, object?> { ["Key"] = "other", ["Vector"] = vector(dimensions, 0.6f, 0.8f) },
+            ], Cancellation);
+        }
+
         await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
         return collection;
     }
