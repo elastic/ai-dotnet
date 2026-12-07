@@ -156,6 +156,80 @@ public class ElasticsearchDateConverterFilterTests(ElasticsearchFixture fixture)
         Assert.Empty(differences);
     }
 
+    public static TheoryData<string, bool> LimitCases => new()
+    {
+        { "none", false }, { "none", true },
+        { "seconds", false }, { "seconds", true },
+    };
+
+    // The least and the greatest dates, as values and as bounds: the next millisecond of the greatest does not exist.
+    [Theory]
+    [MemberData(nameof(LimitCases))]
+    public async Task The_least_and_the_greatest_dates_compare(string converters, bool semanticKernelConnectorCompatibility)
+    {
+        var settings = new ElasticsearchClientSettings(
+            new SingleNodePool(ElasticsearchTestStore.Instance.Client.ElasticsearchClientSettings.NodePool.Nodes.First().Uri),
+            (_, clientSettings) => new DefaultSourceSerializer(clientSettings, options =>
+            {
+                if (converters is "seconds")
+                {
+                    options.Converters.Insert(0, new DateTimeFormat<DateTime>("yyyy-MM-dd'T'HH:mm:ssK"));
+                    options.Converters.Insert(0, new DateTimeFormat<DateTimeOffset>("yyyy-MM-dd'T'HH:mm:sszzz"));
+                }
+            }));
+        using var store = new ElasticsearchVectorStore(new ElasticsearchClient(settings), ownsClient: true,
+            new ElasticsearchVectorStoreOptions { SemanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility });
+        var collection = store.GetCollection<string, Record>(
+            fixture.TestStore.AdjustCollectionName($"datelimits_{converters}_{(semanticKernelConnectorCompatibility ? "sk" : "new")}"));
+        await collection.EnsureCollectionDeletedAsync(Cancellation);
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+        var least = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+        var greatest = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
+        var records = new[] { ("least", least), ("middle", WholeSecond), ("greatest", greatest) }.Select(r => new Record
+        {
+            Key = r.Item1,
+            Dt = r.Item2,
+            Dto = new DateTimeOffset(r.Item2),
+            NullableDt = r.Item2,
+            NullableDto = new DateTimeOffset(r.Item2),
+            Vector = new float[] { 1, 0, 0, 0 },
+        }).ToList();
+        await collection.UpsertAsync(records, Cancellation);
+        await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
+
+        var unit = converters == "seconds" ? TimeSpan.FromSeconds(1) : TimeSpan.FromMilliseconds(1);
+        var differences = new List<string>();
+        foreach (var bound in new[] { least, greatest })
+        {
+            foreach (var op in Operators)
+            {
+                foreach (var property in new[] { nameof(Record.Dt), nameof(Record.Dto) })
+                {
+                    var name = $"{property} {op} {bound:yyyy-MM-dd}";
+                    var expected = string.Join(",", records.Where(r => Filter(property, op, Truncate(bound, unit)).Compile()(Truncated(r, unit)))
+                        .Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal));
+                    string actual;
+                    try
+                    {
+                        actual = string.Join(",", (await collection.GetAsync(Filter(property, op, bound), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
+                            .Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal));
+                    }
+                    catch (Exception exception) when (exception is VectorStoreException or ArgumentOutOfRangeException)
+                    {
+                        actual = exception.GetType().Name;
+                    }
+
+                    if (actual != expected)
+                    {
+                        differences.Add($"{name}: [{actual}] instead of [{expected}]");
+                    }
+                }
+            }
+        }
+
+        Assert.Empty(differences);
+    }
+
     private static IEnumerable<(string Property, ExpressionType Op, DateTime Bound)> Comparisons()
         => from bound in new[] { WholeSecond, WholeSecond.AddMilliseconds(123), WholeSecond.AddMilliseconds(129) }
            from op in Operators

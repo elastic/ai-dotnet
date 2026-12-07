@@ -96,7 +96,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
         CompareDecimal(property, value);
 
-        Query coreQuery = value switch
+        var coreQuery = value switch
         {
             null => new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] },
             DateTime or DateTimeOffset => GenerateDateQuery(ExpressionType.Equal, property, value),
@@ -373,16 +373,35 @@ internal sealed class ElasticsearchFilterTranslator :
     /// change, such as a converter that writes seconds, has a coarser unit: the comparison takes the unit of the text, as the
     /// document stores it, so an equality is gte and lte on the text.
     /// </summary>
-    private DateRangeQuery GenerateDateQuery(ExpressionType nodeType, PropertyModel property, object value)
+    private Query GenerateDateQuery(ExpressionType nodeType, PropertyModel property, object value)
     {
-        var (millisecond, next) = value switch
+        // The start of the millisecond of the value, and of the next one. The greatest date has no next millisecond: the next one
+        // stops at its own, so the text does not change and the bounds take the unit of the text.
+        object millisecond;
+        object next;
+        switch (value)
         {
-            DateTimeOffset dateTimeOffset => ((object)dateTimeOffset.AddTicks(-(dateTimeOffset.Ticks % TimeSpan.TicksPerMillisecond)),
-                (object)dateTimeOffset.AddTicks(TimeSpan.TicksPerMillisecond - (dateTimeOffset.Ticks % TimeSpan.TicksPerMillisecond))),
-            DateTime dateTime => (dateTime.AddTicks(-(dateTime.Ticks % TimeSpan.TicksPerMillisecond)),
-                dateTime.AddTicks(TimeSpan.TicksPerMillisecond - (dateTime.Ticks % TimeSpan.TicksPerMillisecond))),
-            _ => throw new InvalidOperationException("Unreachable")
-        };
+            case DateTimeOffset dateTimeOffset:
+            {
+                var toNext = TimeSpan.TicksPerMillisecond - (dateTimeOffset.Ticks % TimeSpan.TicksPerMillisecond);
+                millisecond = dateTimeOffset.AddTicks(toNext - TimeSpan.TicksPerMillisecond);
+                next = Math.Min(DateTime.MaxValue.Ticks - dateTimeOffset.Ticks, DateTime.MaxValue.Ticks - dateTimeOffset.UtcTicks) < toNext
+                    ? millisecond
+                    : dateTimeOffset.AddTicks(toNext);
+                break;
+            }
+
+            case DateTime dateTime:
+            {
+                var toNext = TimeSpan.TicksPerMillisecond - (dateTime.Ticks % TimeSpan.TicksPerMillisecond);
+                millisecond = dateTime.AddTicks(toNext - TimeSpan.TicksPerMillisecond);
+                next = DateTime.MaxValue.Ticks - dateTime.Ticks < toNext ? millisecond : dateTime.AddTicks(toNext);
+                break;
+            }
+
+            default:
+                throw new InvalidOperationException("Unreachable");
+        }
 
         var field = new Field(property.StorageName);
         var text = DateBound(millisecond, property.Type);
