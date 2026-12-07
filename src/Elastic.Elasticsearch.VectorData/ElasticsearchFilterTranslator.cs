@@ -127,6 +127,12 @@ internal sealed class ElasticsearchFilterTranslator :
         RejectNotIndexed(property);
         RejectPropertyConverter(property);
 
+        // A comparison with null is false in C#: no record. A range without bounds would take every record with the field.
+        if (value is null)
+        {
+            return new BoolQuery { MustNot = [new MatchAllQuery()] };
+        }
+
         if (value is DateTime or DateTimeOffset)
         {
             return GenerateDateQuery(nodeType, property, value);

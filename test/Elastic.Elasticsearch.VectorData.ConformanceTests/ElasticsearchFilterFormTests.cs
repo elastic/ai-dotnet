@@ -28,6 +28,8 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
 
     private static readonly int?[] NullAndFive = [null, 5];
 
+    private static readonly int? NoCount = null;
+
     public static TheoryData<string> Filters => [.. FilterExpressions.Keys];
 
     private static readonly Dictionary<string, Expression<Func<Record, bool>>> FilterExpressions = new()
@@ -56,6 +58,13 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         ["Contains 7 and null"] = r => new int?[] { 7, null }.Contains(r.NullableCount),
         ["Contains captured null"] = r => NullAndFive.Contains(r.NullableCount),
         ["not Contains 7 and null"] = r => !new int?[] { 7, null }.Contains(r.NullableCount),
+
+        // A range comparison with null, here a captured one, is false in C#, also for the records without the value; its negation
+        // is true.
+        ["NullableCount > null"] = r => r.NullableCount > NoCount,
+        ["NullableCount <= null"] = r => r.NullableCount <= NoCount,
+        ["null < NullableCount"] = r => NoCount < r.NullableCount,
+        ["not NullableCount > null"] = r => !(r.NullableCount > NoCount),
     };
 
     [Theory]
