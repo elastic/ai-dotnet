@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.QueryDsl;
+using Elastic.Transport.Extensions;
 
 using Microsoft.Extensions.VectorData.ProviderServices;
 using Microsoft.Extensions.VectorData.ProviderServices.Filter;
@@ -95,9 +96,12 @@ internal sealed class ElasticsearchFilterTranslator :
 
         CompareDecimal(property, value);
 
-        Query coreQuery = value is null
-            ? new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] }
-            : new TermQuery(property.StorageName, ToFieldValue(value));
+        Query coreQuery = value switch
+        {
+            null => new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] },
+            DateTime or DateTimeOffset => GenerateDateQuery(ExpressionType.Equal, property, value),
+            _ => new TermQuery(property.StorageName, ToFieldValue(value))
+        };
 
         return negated
             ? new BoolQuery { MustNot = [coreQuery] }
@@ -118,8 +122,10 @@ internal sealed class ElasticsearchFilterTranslator :
         RejectPropertyConverter(property);
         CompareDecimal(property, value, ordering: true);
 
-        // A date with milliseconds, or Elasticsearch rounds the bound to the end of its second.
-        value = DateText(value) ?? value;
+        if (value is DateTime or DateTimeOffset)
+        {
+            return GenerateDateQuery(nodeType, property, value);
+        }
 
         return nodeType switch
         {
@@ -268,9 +274,17 @@ internal sealed class ElasticsearchFilterTranslator :
 
             RejectPropertyConverter(property);
 
+            var elementList = elements.Cast<object?>().ToList();
+
+            // A date compares as a range of its millisecond, which a terms query does not take.
+            if (elementList.Exists(element => element is DateTime or DateTimeOffset))
+            {
+                return new BoolQuery { Should = elementList.Select(element => GenerateEqual(property, element)).ToArray(), MinimumShouldMatch = 1 };
+            }
+
             var values = new List<FieldValue>();
 
-            foreach (var element in elements)
+            foreach (var element in elementList)
             {
                 CompareDecimal(property, element);
                 values.Add(ToFieldValue(element));
@@ -351,16 +365,99 @@ internal sealed class ElasticsearchFilterTranslator :
     }
 
     /// <summary>
-    /// Gets a <see cref="DateTime"/> or a <see cref="DateTimeOffset"/> as text with milliseconds and its offset, or
-    /// <see langword="null"/> for another value. Without milliseconds Elasticsearch takes the whole second for a term, and the
-    /// end of the second for the bound of a range; a date field keeps milliseconds, so the ticks below them are dropped.
+    /// Compares a date field with a <see cref="DateTime" /> or a <see cref="DateTimeOffset" /> to the precision of the text the
+    /// date is written as. Elasticsearch fills the parts a bound leaves out with their least value for gte and lt, and with their
+    /// greatest for gt and lte. A text that changes from one millisecond to the next keeps milliseconds, even where it leaves
+    /// them out for a whole second, as System.Text.Json does: the comparison is a range from the start of a millisecond, with
+    /// gte and lt only, and the ticks below a millisecond do not count, as a date field does not keep them. A text that does not
+    /// change, such as a converter that writes seconds, has a coarser unit: the comparison takes the unit of the text, as the
+    /// document stores it, so an equality is gte and lte on the text.
     /// </summary>
-    private static string? DateText(object? value) => value switch
+    private DateRangeQuery GenerateDateQuery(ExpressionType nodeType, PropertyModel property, object value)
     {
-        DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture),
-        DateTime dateTime => dateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffK", CultureInfo.InvariantCulture),
-        _ => null
-    };
+        var (millisecond, next) = value switch
+        {
+            DateTimeOffset dateTimeOffset => ((object)dateTimeOffset.AddTicks(-(dateTimeOffset.Ticks % TimeSpan.TicksPerMillisecond)),
+                (object)dateTimeOffset.AddTicks(TimeSpan.TicksPerMillisecond - (dateTimeOffset.Ticks % TimeSpan.TicksPerMillisecond))),
+            DateTime dateTime => (dateTime.AddTicks(-(dateTime.Ticks % TimeSpan.TicksPerMillisecond)),
+                dateTime.AddTicks(TimeSpan.TicksPerMillisecond - (dateTime.Ticks % TimeSpan.TicksPerMillisecond))),
+            _ => throw new InvalidOperationException("Unreachable")
+        };
+
+        var field = new Field(property.StorageName);
+        var text = DateBound(millisecond, property.Type);
+        var nextText = DateBound(next, property.Type);
+        if (text == nextText)
+        {
+            return nodeType switch
+            {
+                ExpressionType.Equal => new DateRangeQuery(field) { Gte = text, Lte = text },
+                ExpressionType.GreaterThan => new DateRangeQuery(field) { Gt = text },
+                ExpressionType.GreaterThanOrEqual => new DateRangeQuery(field) { Gte = text },
+                ExpressionType.LessThan => new DateRangeQuery(field) { Lt = text },
+                ExpressionType.LessThanOrEqual => new DateRangeQuery(field) { Lte = text },
+                _ => throw new InvalidOperationException("Unreachable")
+            };
+        }
+
+        return nodeType switch
+        {
+            ExpressionType.Equal => new DateRangeQuery(field) { Gte = text, Lt = nextText },
+            ExpressionType.GreaterThan => new DateRangeQuery(field) { Gte = nextText },
+            ExpressionType.GreaterThanOrEqual => new DateRangeQuery(field) { Gte = text },
+            ExpressionType.LessThan => new DateRangeQuery(field) { Lt = text },
+            ExpressionType.LessThanOrEqual => new DateRangeQuery(field) { Lt = nextText },
+            _ => throw new InvalidOperationException("Unreachable")
+        };
+    }
+
+    /// <summary>
+    /// Gets the bound of a date range as the text of a date. A converter of the source serializer for the type writes the text,
+    /// as the document stores it. Without one, the text has milliseconds and the offset: a <see cref="DateTime" /> of the kind
+    /// Unspecified counts as UTC, and one of the kind Local has its offset. The bound goes with the request, not through the source
+    /// serializer, so a converter of <see cref="string" /> there does not change it.
+    /// </summary>
+    private string DateBound(object value, Type propertyType)
+    {
+        if (!HasDateConverter(propertyType))
+        {
+            return value switch
+            {
+                DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture),
+                DateTime dateTime => dateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fffK", CultureInfo.InvariantCulture),
+                _ => throw new InvalidOperationException("Unreachable")
+            };
+        }
+
+        var node = _elasticsearchClientSettings.SourceSerializer.TryGetJsonSerializerOptions(out var options)
+            ? JsonSerializer.SerializeToNode(value, propertyType, options)
+            : ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, value);
+
+        return node switch
+        {
+            JsonValue text when text.GetValueKind() is JsonValueKind.String => text.GetValue<string>(),
+            JsonValue number when number.GetValueKind() is JsonValueKind.Number => number.ToJsonString(),
+            _ => throw new NotSupportedException(
+                $"A filter on a {value.GetType().Name} is not supported: the converter of the source serializer writes it as neither a text nor a number.")
+        };
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the source serializer has a converter of its own for the type of a date property, or for
+    /// the type under a nullable one: one that System.Text.Json does not provide, or a source serializer that is not
+    /// System.Text.Json.
+    /// </summary>
+    private bool HasDateConverter(Type propertyType)
+    {
+        if (!_elasticsearchClientSettings.SourceSerializer.TryGetJsonSerializerOptions(out var options))
+        {
+            return true;
+        }
+
+        var underlyingType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        return options.GetConverter(propertyType).GetType().Assembly != typeof(JsonSerializer).Assembly
+            || options.GetConverter(underlyingType).GetType().Assembly != typeof(JsonSerializer).Assembly;
+    }
 
     /// <summary>
     /// Gets the value to compare an element of a list field with. A list is indexed as keyword, so an element compares as the text
@@ -392,16 +489,11 @@ internal sealed class ElasticsearchFilterTranslator :
         => value is float or double or ulong ? SerializedText(value) : ToListElementValue(value);
 
     /// <summary>
-    /// Gets the value to compare a field with. A date, a time, a <see cref="decimal" /> or a <see cref="Guid" /> is compared
-    /// with the text the source serializer stores it as.
+    /// Gets the value to compare a field with. A <c>DateOnly</c>, a <c>TimeOnly</c>, a <see cref="decimal" /> or a
+    /// <see cref="Guid" /> is compared with the text the source serializer stores it as.
     /// </summary>
     private FieldValue ToFieldValue(object? value)
     {
-        if (DateText(value) is { } date)
-        {
-            return FieldValue.String(date);
-        }
-
         var serializeAsText = value is decimal or Guid;
 #if NET
         serializeAsText |= value is DateOnly or TimeOnly;

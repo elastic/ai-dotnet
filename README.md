@@ -117,7 +117,9 @@ A `null` among the values of `Any` with `Contains` throws `NotSupportedException
 hyphens. A comparison with `null` works, since it compares the presence of the field, unless the converter handles
 `null`. In an equality, `Contains` or `Any`, a converter of the source serializer writes the value of the filter too
 only for a `decimal`, a `Guid`, a `DateOnly` or a `TimeOnly`, and in `Any` also for a `float`, a `double` or a `ulong`.
-For other types, such as `string`, the other numbers, `bool`, `DateTime` and `DateTimeOffset`, the filter sends the
+For a `DateTime` or a `DateTimeOffset`, every comparison takes the date as the converter writes it, as 0.3.1 did in a
+range, and to the precision of its text, such as the second for a format without milliseconds; without a converter, as
+an instant to the millisecond. For other types, such as `string`, the other numbers and `bool`, the filter sends the
 value, and does not find a record whose converter stored another text. A search throws `ArgumentOutOfRangeException` for
 `top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000 nearest neighbors Elasticsearch finds.
 
