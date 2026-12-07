@@ -100,11 +100,27 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query TranslateComparison(BinaryExpression comparison)
     {
-        return TryBindProperty(comparison.Left, out var property) && comparison.Right is ConstantExpression { Value: var rightConstant }
-            ? GenerateComparison(comparison.NodeType, property, rightConstant)
-            : TryBindProperty(comparison.Right, out property) && comparison.Left is ConstantExpression { Value: var leftConstant }
-                ? GenerateComparison(comparison.NodeType, property, leftConstant)
-                : throw new NotSupportedException("Comparison expression not supported by Elasticsearch.");
+        if (TryBindProperty(comparison.Left, out var property) && comparison.Right is ConstantExpression { Value: var rightConstant })
+        {
+            return GenerateComparison(comparison.NodeType, property, rightConstant);
+        }
+
+        // The value on the left: 7 < r.Count is r.Count > 7.
+        if (TryBindProperty(comparison.Right, out property) && comparison.Left is ConstantExpression { Value: var leftConstant })
+        {
+            var mirrored = comparison.NodeType switch
+            {
+                ExpressionType.GreaterThan => ExpressionType.LessThan,
+                ExpressionType.GreaterThanOrEqual => ExpressionType.LessThanOrEqual,
+                ExpressionType.LessThan => ExpressionType.GreaterThan,
+                ExpressionType.LessThanOrEqual => ExpressionType.GreaterThanOrEqual,
+                _ => throw new InvalidOperationException("Unreachable")
+            };
+
+            return GenerateComparison(mirrored, property, leftConstant);
+        }
+
+        throw new NotSupportedException("Comparison expression not supported by Elasticsearch.");
     }
 
     private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)

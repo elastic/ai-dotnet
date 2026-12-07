@@ -1,0 +1,87 @@
+// Licensed to Elasticsearch B.V under one or more agreements.
+// Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
+// See the LICENSE file in the project root for more information.
+
+using System.Linq.Expressions;
+
+using Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
+
+using Microsoft.Extensions.VectorData;
+
+using Xunit;
+
+namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
+
+// Forms of a filter that C# writes in more than one way: each finds the records C# finds.
+public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
+{
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private static readonly DateTime Created = new(2024, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+
+    private static readonly Record[] Records =
+    [
+        new() { Key = "five", Count = 5, Price = 5.5m, Created = Created.AddDays(-1), Vector = new float[] { 1, 0, 0, 0 } },
+        new() { Key = "seven", Count = 7, Price = 7.5m, Created = Created, Vector = new float[] { 0, 1, 0, 0 } },
+        new() { Key = "nine", Count = 9, Price = 9.5m, Created = Created.AddDays(1), Vector = new float[] { 0, 0, 1, 0 } },
+    ];
+
+    public static TheoryData<string> Filters => [.. FilterExpressions.Keys];
+
+    private static readonly Dictionary<string, Expression<Func<Record, bool>>> FilterExpressions = new()
+    {
+        // The value on the left: 7 < r.Count is r.Count > 7.
+        ["7 < Count"] = r => 7 < r.Count,
+        ["7 <= Count"] = r => 7 <= r.Count,
+        ["7 > Count"] = r => 7 > r.Count,
+        ["7 >= Count"] = r => 7 >= r.Count,
+        ["7.5 < Price"] = r => 7.5m < r.Price,
+        ["7.5 >= Price"] = r => 7.5m >= r.Price,
+        ["created < Created"] = r => Created < r.Created,
+        ["created >= Created"] = r => Created >= r.Created,
+    };
+
+    [Theory]
+    [MemberData(nameof(Filters))]
+    public async Task A_filter_finds_the_records_CSharp_finds(string filter)
+    {
+        var collection = await CreateCollectionAsync();
+        var expected = Records.Where(FilterExpressions[filter].Compile()).Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
+
+        var actual = (await collection.GetAsync(FilterExpressions[filter], top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
+            .Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal).ToList();
+
+        Assert.Equal(expected, actual);
+    }
+
+    private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
+    {
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName("filterforms"));
+        if (!await collection.CollectionExistsAsync(Cancellation))
+        {
+            await collection.EnsureCollectionExistsAsync(Cancellation);
+            await collection.UpsertAsync(Records, Cancellation);
+            await ElasticsearchTestStore.Instance.RefreshAsync(collection.Name);
+        }
+
+        return collection;
+    }
+
+    public sealed class Record
+    {
+        [VectorStoreKey]
+        public string Key { get; set; } = "";
+
+        [VectorStoreData(IsIndexed = true)]
+        public int Count { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public decimal Price { get; set; }
+
+        [VectorStoreData(IsIndexed = true)]
+        public DateTime Created { get; set; }
+
+        [VectorStoreVector(4)]
+        public ReadOnlyMemory<float> Vector { get; set; }
+    }
+}
