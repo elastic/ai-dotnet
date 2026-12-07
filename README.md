@@ -115,9 +115,11 @@ A `null` among the values of `Any` with `Contains` throws `NotSupportedException
 `null` elements of a list. A filter that compares a property with a `[JsonConverter]` to a value throws
 `NotSupportedException`: the converter can store a text that the value of the filter is not, such as a `Guid` without
 hyphens. A comparison with `null` works, since it compares the presence of the field, unless the converter handles
-`null`. A converter of the source serializer writes the value of the filter too, so a filter on its type works. A search
-throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000
-nearest neighbors Elasticsearch finds.
+`null`. In an equality, `Contains` or `Any`, a converter of the source serializer writes the value of the filter too
+only for a `decimal`, a `Guid`, a `DateOnly` or a `TimeOnly`, and in `Any` also for a `float`, a `double` or a `ulong`.
+For other types, such as `string`, the other numbers, `bool`, `DateTime` and `DateTimeOffset`, the filter sends the
+value, and does not find a record whose converter stored another text. A search throws `ArgumentOutOfRangeException` for
+`top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000 nearest neighbors Elasticsearch finds.
 
 ## Getting Started
 
