@@ -22,19 +22,7 @@ internal static class ElasticsearchKeyMapping
             return (TKey)(object)id;
         }
 
-        // As Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: an id that is not a value of the key type throws
-        // FormatException.
-        if (typeof(TKey) == typeof(long))
-        {
-            return (TKey)(object)long.Parse(id, CultureInfo.InvariantCulture);
-        }
-
-        if (typeof(TKey) == typeof(Guid))
-        {
-            return (TKey)(object)Guid.Parse(id);
-        }
-
-        throw new NotSupportedException($"The provided key type '{typeof(TKey).Name}' is not supported by Elasticsearch.");
+        return (TKey)ElasticsearchIdToKey(id, typeof(TKey));
     }
 
     public static object ElasticsearchIdToKey(string id, Type keyType)
@@ -64,7 +52,7 @@ internal static class ElasticsearchKeyMapping
         throw new NotSupportedException($"The provided key type '{keyType.Name}' is not supported by Elasticsearch.");
     }
 
-    // A document written by other code can have an _id that is not a value of the key type. A dynamic collection throws
+    // A document written by other code can have an _id that is not a value of the key type. A collection throws
     // VectorStoreException for it.
     private static VectorStoreException NotAKey(string id, Type keyType)
         => new($"The document id '{id}' is not a value of the key type '{keyType.Name}'.");

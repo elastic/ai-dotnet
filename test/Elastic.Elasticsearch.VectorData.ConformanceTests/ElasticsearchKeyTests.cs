@@ -15,28 +15,52 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    // A typed collection reads the id as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: an id that is not a Guid throws
-    // FormatException, and "+5" is the long 5.
-    [Fact]
-    public async Task A_typed_collection_reads_the_id_as_0_3_1()
+    // A typed collection reads a key only from the id the connector writes for it, as a dynamic collection does: "+5" or an upper
+    // case Guid would read as a key that writes back to another id, so Get and Delete of that key would miss the document. Such an
+    // id, and one that is no key, throws VectorStoreException.
+    [Theory]
+    [InlineData("abc", null)]
+    [InlineData("6F9619FF-8B86-D011-B42D-00C04FC964FF", null)]
+    [InlineData("6f9619ff8b86d011b42d00c04fc964ff", null)]
+    [InlineData("6f9619ff-8b86-d011-b42d-00c04fc964ff", "6f9619ff-8b86-d011-b42d-00c04fc964ff")]
+    public async Task A_typed_collection_reads_a_Guid_key_only_from_the_id_the_connector_writes(string id, string? key)
     {
-        var store = fixture.TestStore.DefaultVectorStore;
-
-        var guids = store.GetCollection<Guid, GuidRecord>(fixture.TestStore.AdjustCollectionName("typed_guid_key"));
+        var guids = fixture.TestStore.DefaultVectorStore.GetCollection<Guid, GuidRecord>(fixture.TestStore.AdjustCollectionName("typed_guid_key"));
         await guids.EnsureCollectionDeletedAsync(Cancellation);
         await guids.EnsureCollectionExistsAsync(Cancellation);
-        await WriteDocumentAsync(guids.Name, "abc");
+        await WriteDocumentAsync(guids.Name, id);
 
-        await Assert.ThrowsAsync<FormatException>(() => guids.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        if (key is null)
+        {
+            await Assert.ThrowsAsync<VectorStoreException>(() => guids.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        }
+        else
+        {
+            Assert.Equal(new Guid(key), (await guids.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
+        }
+    }
 
-        var longs = store.GetCollection<long, LongRecord>(fixture.TestStore.AdjustCollectionName("typed_long_key"));
+    [Theory]
+    [InlineData("+5", null)]
+    [InlineData(" 5", null)]
+    [InlineData("05", null)]
+    [InlineData("5", 5L)]
+    [InlineData("-5", -5L)]
+    public async Task A_typed_collection_reads_a_long_key_only_from_the_id_the_connector_writes(string id, long? key)
+    {
+        var longs = fixture.TestStore.DefaultVectorStore.GetCollection<long, LongRecord>(fixture.TestStore.AdjustCollectionName("typed_long_key"));
         await longs.EnsureCollectionDeletedAsync(Cancellation);
         await longs.EnsureCollectionExistsAsync(Cancellation);
-        await WriteDocumentAsync(longs.Name, "+5");
+        await WriteDocumentAsync(longs.Name, id);
 
-        var record = await longs.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation);
-
-        Assert.Equal(5, record.Key);
+        if (key is null)
+        {
+            await Assert.ThrowsAsync<VectorStoreException>(() => longs.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
+        }
+        else
+        {
+            Assert.Equal(key, (await longs.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation)).Key);
+        }
     }
 
     [Fact]
