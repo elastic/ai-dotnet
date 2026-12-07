@@ -40,14 +40,9 @@ internal sealed class ElasticsearchDistanceFunction
     /// Gets the distance function of the vector property, which is <c>CosineSimilarity</c> where the property sets none.
     /// </summary>
     /// <param name="vectorProperty">The vector property.</param>
-    /// <param name="semanticKernelConnectorCompatibility">
-    /// Whether to choose as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: <c>dot_product</c> for
-    /// <c>DotProductSimilarity</c>, and <see cref="InvalidOperationException"/> for a distance function Elasticsearch does not
-    /// support.
-    /// </param>
     /// <returns>The distance function.</returns>
     /// <exception cref="NotSupportedException">Thrown if Elasticsearch has no similarity for the distance function.</exception>
-    public static ElasticsearchDistanceFunction Get(VectorPropertyModel vectorProperty, bool semanticKernelConnectorCompatibility = false)
+    public static ElasticsearchDistanceFunction Get(VectorPropertyModel vectorProperty)
         => vectorProperty.DistanceFunction switch
         {
             null or DistanceFunction.CosineSimilarity
@@ -57,10 +52,7 @@ internal sealed class ElasticsearchDistanceFunction
 
             // dot_product takes unit-length vectors only; max_inner_product takes any vector.
             DistanceFunction.DotProductSimilarity
-                => new(
-                    semanticKernelConnectorCompatibility ? DenseVectorSimilarity.DotProduct : DenseVectorSimilarity.MaxInnerProduct,
-                    value => value,
-                    lowerIsBetter: false),
+                => new(DenseVectorSimilarity.MaxInnerProduct, value => value, lowerIsBetter: false),
             DistanceFunction.NegativeDotProductSimilarity
                 => new(DenseVectorSimilarity.MaxInnerProduct, value => -value, lowerIsBetter: true),
             MaxInnerProduct
@@ -71,9 +63,8 @@ internal sealed class ElasticsearchDistanceFunction
             DistanceFunction.EuclideanSquaredDistance
                 => new(DenseVectorSimilarity.L2Norm, value => value, lowerIsBetter: true),
 
-            _ => throw ElasticsearchCollectionCreateMapping.NotSupported(
-                $"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.",
-                semanticKernelConnectorCompatibility)
+            _ => throw new NotSupportedException(
+                $"Distance function '{vectorProperty.DistanceFunction}' for '{vectorProperty.ModelName}' is not supported by the Elasticsearch VectorStore.")
         };
 
     /// <summary>

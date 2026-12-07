@@ -65,17 +65,6 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   equal in a filter. An index that 0.3.1 created keeps its `keyword` field, where a filter compares text: create the
   index again.
 
-To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
-`SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or
-`ElasticsearchCollectionOptions`. With it, `SearchAsync` returns the `_score`, and `ScoreThreshold` compares the
-`_score`. What 0.3.1 refused or got wrong keeps working with it: the filters `r => true` and
-`r => false`, on dates, times and `Guid`, and `Any` with `Contains`; a distance function without an index kind; the
-distance functions `CosineDistance`, `NegativeDotProductSimilarity` and `EuclideanSquaredDistance`; and a search that
-asks for more than 10 records, whose `top` and `Skip` are checked before the request. With it, a filter compares a
-`decimal` as 0.3.1 did: an equality or `Contains` throws `NotSupportedException`, and an ordering compares the text of
-the `keyword` field of 0.3.1, so `10` is less than `9.5`. A filter on a property with a `[JsonConverter]` sends the
-value, as 0.3.1 did, and finds nothing where the converter stored another text.
-
 ## Overview
 
 The Elasticsearch provider can be used to access and manage data in Elasticsearch. The provider has the following

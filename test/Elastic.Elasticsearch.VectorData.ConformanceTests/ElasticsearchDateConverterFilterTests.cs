@@ -45,24 +45,13 @@ public class ElasticsearchDateConverterFilterTests(ElasticsearchFixture fixture)
     // seconds and minutes: a fixed format without milliseconds, or without seconds. hundredths: a fixed format with hundredths of
     // a second, where the next millisecond changes the text after .129 but not after .123. nullable: the seconds format for DateTime? and
     // DateTimeOffset? only.
-    public static TheoryData<string, bool> Cases => new()
-    {
-        { "seconds", false }, { "seconds", true },
-        { "hundredths", false }, { "hundredths", true },
-        { "minutes", false }, { "minutes", true },
-        { "nullable", false }, { "nullable", true },
-        { "none", false }, { "none", true },
-        { "date", false }, { "date", true },
-        { "epoch", false }, { "epoch", true },
-        { "string", false }, { "string", true },
-        { "both", false }, { "both", true },
-    };
+    public static TheoryData<string> Cases => ["seconds", "hundredths", "minutes", "nullable", "none", "date", "epoch", "string", "both"];
 
     // Each operator on DateTime and DateTimeOffset, with a bound on a whole second and one with milliseconds: the keys found
     // against the keys C# finds.
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task A_date_filter_finds_the_records_CSharp_finds(string converters, bool semanticKernelConnectorCompatibility)
+    public async Task A_date_filter_finds_the_records_CSharp_finds(string converters)
     {
         var settings = new ElasticsearchClientSettings(
             new SingleNodePool(ElasticsearchTestStore.Instance.Client.ElasticsearchClientSettings.NodePool.Nodes.First().Uri),
@@ -109,10 +98,9 @@ public class ElasticsearchDateConverterFilterTests(ElasticsearchFixture fixture)
                     options.Converters.Insert(0, new PrefixedString());
                 }
             }));
-        using var store = new ElasticsearchVectorStore(new ElasticsearchClient(settings), ownsClient: true,
-            new ElasticsearchVectorStoreOptions { SemanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility });
+        using var store = new ElasticsearchVectorStore(new ElasticsearchClient(settings), ownsClient: true);
         var collection = store.GetCollection<string, Record>(
-            fixture.TestStore.AdjustCollectionName($"dateconverters_{converters}_{(semanticKernelConnectorCompatibility ? "sk" : "new")}"));
+            fixture.TestStore.AdjustCollectionName($"dateconverters_{converters}"));
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
         var records = Offsets.Select(offset => new Record
@@ -156,16 +144,12 @@ public class ElasticsearchDateConverterFilterTests(ElasticsearchFixture fixture)
         Assert.Empty(differences);
     }
 
-    public static TheoryData<string, bool> LimitCases => new()
-    {
-        { "none", false }, { "none", true },
-        { "seconds", false }, { "seconds", true },
-    };
+    public static TheoryData<string> LimitCases => ["none", "seconds"];
 
     // The least and the greatest dates, as values and as bounds: the next millisecond of the greatest does not exist.
     [Theory]
     [MemberData(nameof(LimitCases))]
-    public async Task The_least_and_the_greatest_dates_compare(string converters, bool semanticKernelConnectorCompatibility)
+    public async Task The_least_and_the_greatest_dates_compare(string converters)
     {
         var settings = new ElasticsearchClientSettings(
             new SingleNodePool(ElasticsearchTestStore.Instance.Client.ElasticsearchClientSettings.NodePool.Nodes.First().Uri),
@@ -177,10 +161,9 @@ public class ElasticsearchDateConverterFilterTests(ElasticsearchFixture fixture)
                     options.Converters.Insert(0, new DateTimeFormat<DateTimeOffset>("yyyy-MM-dd'T'HH:mm:sszzz"));
                 }
             }));
-        using var store = new ElasticsearchVectorStore(new ElasticsearchClient(settings), ownsClient: true,
-            new ElasticsearchVectorStoreOptions { SemanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility });
+        using var store = new ElasticsearchVectorStore(new ElasticsearchClient(settings), ownsClient: true);
         var collection = store.GetCollection<string, Record>(
-            fixture.TestStore.AdjustCollectionName($"datelimits_{converters}_{(semanticKernelConnectorCompatibility ? "sk" : "new")}"));
+            fixture.TestStore.AdjustCollectionName($"datelimits_{converters}"));
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);
         var least = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);

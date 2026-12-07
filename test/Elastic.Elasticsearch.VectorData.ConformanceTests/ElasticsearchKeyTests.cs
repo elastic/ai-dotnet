@@ -15,23 +15,21 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
-    // A typed collection reads the id as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, with SemanticKernelConnectorCompatibility
-    // and without it: an id that is not a Guid throws FormatException, and "+5" is the long 5.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_typed_collection_reads_the_id_as_0_3_1(bool compatibility)
+    // A typed collection reads the id as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did: an id that is not a Guid throws
+    // FormatException, and "+5" is the long 5.
+    [Fact]
+    public async Task A_typed_collection_reads_the_id_as_0_3_1()
     {
-        var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility });
+        var store = fixture.TestStore.DefaultVectorStore;
 
-        var guids = store.GetCollection<Guid, GuidRecord>(fixture.TestStore.AdjustCollectionName($"typed_guid_key_{compatibility}"));
+        var guids = store.GetCollection<Guid, GuidRecord>(fixture.TestStore.AdjustCollectionName("typed_guid_key"));
         await guids.EnsureCollectionDeletedAsync(Cancellation);
         await guids.EnsureCollectionExistsAsync(Cancellation);
         await WriteDocumentAsync(guids.Name, "abc");
 
         await Assert.ThrowsAsync<FormatException>(() => guids.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
 
-        var longs = store.GetCollection<long, LongRecord>(fixture.TestStore.AdjustCollectionName($"typed_long_key_{compatibility}"));
+        var longs = store.GetCollection<long, LongRecord>(fixture.TestStore.AdjustCollectionName("typed_long_key"));
         await longs.EnsureCollectionDeletedAsync(Cancellation);
         await longs.EnsureCollectionExistsAsync(Cancellation);
         await WriteDocumentAsync(longs.Name, "+5");
@@ -44,7 +42,7 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
     [Fact]
     public async Task A_dynamic_collection_throws_VectorStoreException_for_an_id_that_is_not_a_key()
     {
-        using var collection = await CreateCollectionAsync(nameof(A_dynamic_collection_throws_VectorStoreException_for_an_id_that_is_not_a_key), compatibility: false);
+        using var collection = await CreateCollectionAsync(nameof(A_dynamic_collection_throws_VectorStoreException_for_an_id_that_is_not_a_key));
 
         var exception = await Assert.ThrowsAsync<VectorStoreException>(
             () => collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation).AsTask());
@@ -91,7 +89,7 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
     public async Task The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation()
     {
         using var collection = await CreateCollectionAsync(
-            nameof(The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation), compatibility: false);
+            nameof(The_VectorStoreException_for_an_id_that_is_not_a_key_has_the_metadata_of_the_operation));
         var metadata = (VectorStoreCollectionMetadata)collection.GetService(typeof(VectorStoreCollectionMetadata))!;
 
         var get = await Assert.ThrowsAsync<VectorStoreException>(
@@ -108,18 +106,7 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
         }
     }
 
-    // With SemanticKernelConnectorCompatibility a dynamic collection returns the string id, as 0.3.1 did.
-    [Fact]
-    public async Task Compatibility_returns_the_id_of_a_dynamic_collection_as_a_string()
-    {
-        using var collection = await CreateCollectionAsync(nameof(Compatibility_returns_the_id_of_a_dynamic_collection_as_a_string), compatibility: true);
-
-        var record = await collection.GetAsync(r => true, top: 10, cancellationToken: Cancellation).SingleAsync(Cancellation);
-
-        Assert.Equal("abc", record["Key"]);
-    }
-
-    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateCollectionAsync(string name, bool compatibility)
+    private async Task<VectorStoreCollection<object, Dictionary<string, object?>>> CreateCollectionAsync(string name)
     {
         VectorStoreCollectionDefinition definition = new()
         {
@@ -130,7 +117,7 @@ public class ElasticsearchKeyTests(ElasticsearchFixture fixture) : IClassFixture
             ]
         };
 
-        var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility });
+        var store = fixture.TestStore.DefaultVectorStore;
         var collection = store.GetDynamicCollection(fixture.TestStore.AdjustCollectionName(name), definition);
         await collection.EnsureCollectionDeletedAsync(Cancellation);
         await collection.EnsureCollectionExistsAsync(Cancellation);

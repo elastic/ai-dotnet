@@ -58,9 +58,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
     private readonly Fields _vectorFields;
 
-    /// <summary>Whether the collection behaves as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.</summary>
-    private readonly bool _semanticKernelConnectorCompatibility;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="ElasticsearchCollection{TKey,TRecord}" /> class.
     /// </summary>
@@ -137,7 +134,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         var isDynamic = (typeof(TRecord) == typeof(Dictionary<string, object?>));
 
         _mapper = isDynamic
-            ? (new ElasticsearchDynamicMapper(_model, _elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings, keyAsString: options.SemanticKernelConnectorCompatibility) as IElasticsearchMapper<TRecord, (string? id, JsonObject document)>)!
+            ? (new ElasticsearchDynamicMapper(_model, _elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings) as IElasticsearchMapper<TRecord, (string? id, JsonObject document)>)!
             : new ElasticsearchMapper<TKey, TRecord>(_model, _elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
 
         _collectionMetadata = new()
@@ -147,7 +144,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
         };
 
         _vectorFields = Fields.FromFields(_model.VectorProperties.Select(x => new Field(x.StorageName)).ToArray());
-        _semanticKernelConnectorCompatibility = options.SemanticKernelConnectorCompatibility;
     }
 
     /// <inheritdoc />
@@ -177,7 +173,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
             return;
         }
 
-        var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model, _semanticKernelConnectorCompatibility);
+        var propertyMappings = ElasticsearchCollectionCreateMapping.BuildPropertyMappings(_model);
 
         await RunOperationAsync(
             "indices.create",
@@ -261,7 +257,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
         options ??= new();
         Verify.NotLessThan(options.Skip, 0);
 
-        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings, _semanticKernelConnectorCompatibility);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
         var translatedFilter = translator.Translate(filter, _model);
         var orderByValues = options.OrderBy?.Invoke(new()).Values;
 
@@ -420,36 +416,33 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings, _semanticKernelConnectorCompatibility);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
         var filter = translator.Translate(options.Filter, _model);
         var k = GetK(top, options.Skip);
         var numCandidates = GetNumCandidates(top, options.Skip);
 
         // A distance function Elasticsearch has no similarity for is an error of the model, which throws before any request.
-        var function = _semanticKernelConnectorCompatibility ? null : ElasticsearchDistanceFunction.Get(vectorProperty);
-
-        // The value of the distance function comes from the similarity the connector creates the index with for it, or is the
-        // Elasticsearch _score as 0.3.1 returned it.
-        var scoring = function is null ? HitScoring.ElasticsearchScore : new HitScoring(function);
+        // The value of the distance function comes from the similarity the connector creates the index with for it.
+        var function = ElasticsearchDistanceFunction.Get(vectorProperty);
 
         var queryVector = await searchVector(cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
         // A quantized index (int8, int4) ranks by approximate scores: Elasticsearch scores the best candidates again from their
-        // vectors, which it ignores for an index that does not quantize. 0.3.1 returned the _score of the quantized vectors.
+        // vectors, which it ignores for an index that does not quantize.
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
             QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
             K = k,
             NumCandidates = numCandidates,
-            RescoreVector = function is null ? null : new RescoreVector(RescoreOversample)
+            RescoreVector = new RescoreVector(RescoreOversample)
         };
 
         // The float _score loses a distance close to the query: a threshold compares the value of the function computed from the
         // vector of each hit, which the search gets for it.
-        var exactScores = function is not null && options.ScoreThreshold is not null;
+        var exactScores = options.ScoreThreshold is not null;
 
         // Execute search query.
 
@@ -468,12 +461,13 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Map to date model.
 
         var scored = exactScores
-            ? hits.Select(x => (Hit: x, Score: (double?)function!.Exact(queryVector as IReadOnlyList<float> ?? [.. queryVector], StoredVector(x, vectorProperty))))
-                .OrderBy(x => function!.BestFirst(x.Score!.Value))
-            : hits.Select(x => (Hit: x, Score: scoring.Score(x.Score)));
+            ? hits.Select(x => (Hit: x, Score: (double?)function.Exact(queryVector as IReadOnlyList<float> ?? [.. queryVector], StoredVector(x, vectorProperty))))
+                .OrderBy(x => function.BestFirst(x.Score!.Value))
+            : hits.Select(x => (Hit: x, Score: function.Score(x.Score)));
 
+        // A threshold keeps the records whose value is at least it for a similarity, and at most it for a distance.
         var mappedResults = scored
-            .Where(x => options.ScoreThreshold is not { } threshold || scoring.MeetsThreshold(x.Score, threshold))
+            .Where(x => options.ScoreThreshold is not { } threshold || (x.Score is { } score && function.MeetsThreshold(score, threshold)))
             .Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
@@ -506,7 +500,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build filter queries.
 
-        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings, _semanticKernelConnectorCompatibility);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
         var filter = translator.Translate(options.Filter, _model);
         var k = GetK(top, options.Skip);
         var numCandidates = GetNumCandidates(top, options.Skip);
@@ -578,23 +572,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
     // The candidates on each shard: twice the neighbors, at least 20, and no more than Elasticsearch takes.
     private static int GetNumCandidates(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
         => Math.Min(MaxCandidates, Math.Max(20, 2 * GetK(top, skip, skipName)));
-
-    // How a search scores its hits: with the value of the distance function, from the similarity the connector creates the index
-    // with for it, or with the Elasticsearch _score, as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, with
-    // SemanticKernelConnectorCompatibility.
-    private sealed class HitScoring(ElasticsearchDistanceFunction? function)
-    {
-        // The Elasticsearch _score.
-        public static HitScoring ElasticsearchScore { get; } = new(null);
-
-        public double? Score(double? score)
-            => function is null ? score : function.Score(score);
-
-        // A threshold keeps the records whose score is at least it for a similarity or the Elasticsearch _score, and at most it for a
-        // distance. The hits come from the best, so the records it keeps are the best ones of the search.
-        public bool MeetsThreshold(double? score, double threshold)
-            => score is { } s && (function?.MeetsThreshold(s, threshold) ?? (s >= threshold));
-    }
 
     // How many more candidates than k Elasticsearch scores again from their vectors in a quantized index, as it does for bbq.
     private const float RescoreOversample = 3;

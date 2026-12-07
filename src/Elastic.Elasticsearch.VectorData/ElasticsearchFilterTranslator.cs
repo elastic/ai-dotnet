@@ -21,12 +21,10 @@ internal sealed class ElasticsearchFilterTranslator :
     FilterTranslatorBase
 {
     private readonly IElasticsearchClientSettings _elasticsearchClientSettings;
-    private readonly bool _semanticKernelConnectorCompatibility;
 
-    public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings, bool semanticKernelConnectorCompatibility)
+    public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings)
     {
         _elasticsearchClientSettings = elasticsearchClientSettings;
-        _semanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility;
     }
 
     public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
@@ -87,8 +85,6 @@ internal sealed class ElasticsearchFilterTranslator :
     {
         RejectPropertyConverter(property, comparesNull: value is null);
 
-        CompareDecimal(property, value);
-
         var coreQuery = value switch
         {
             null => new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] },
@@ -113,7 +109,6 @@ internal sealed class ElasticsearchFilterTranslator :
     private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)
     {
         RejectPropertyConverter(property);
-        CompareDecimal(property, value, ordering: true);
 
         if (value is DateTime or DateTimeOffset)
         {
@@ -279,7 +274,6 @@ internal sealed class ElasticsearchFilterTranslator :
 
             foreach (var element in elementList)
             {
-                CompareDecimal(property, element);
                 values.Add(ToFieldValue(element));
             }
 
@@ -292,13 +286,11 @@ internal sealed class ElasticsearchFilterTranslator :
     /// value of the filter is not, such as a <see cref="Guid" /> without hyphens, so the filter would find the wrong records.
     /// A converter of the source serializer writes the value of the filter too, so it does not throw. A comparison with
     /// <c>null</c> compares the presence of the field, so it does not throw, unless the converter handles <c>null</c> and can
-    /// store a value for it. SemanticKernelConnectorCompatibility sends the value, as
-    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.
+    /// store a value for it.
     /// </summary>
-    private void RejectPropertyConverter(PropertyModel property, bool comparesNull = false)
+    private static void RejectPropertyConverter(PropertyModel property, bool comparesNull = false)
     {
-        if (_semanticKernelConnectorCompatibility
-            || property.PropertyInfo?.GetCustomAttributes(typeof(JsonConverterAttribute), inherit: true).FirstOrDefault() is not JsonConverterAttribute attribute)
+        if (property.PropertyInfo?.GetCustomAttributes(typeof(JsonConverterAttribute), inherit: true).FirstOrDefault() is not JsonConverterAttribute attribute)
         {
             return;
         }
@@ -325,30 +317,6 @@ internal sealed class ElasticsearchFilterTranslator :
         }
 
         return converter?.GetType().GetProperty("HandleNull")?.GetValue(converter) is not false;
-    }
-
-    /// <summary>
-    /// Compares a decimal property with a value as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did with
-    /// SemanticKernelConnectorCompatibility: an equality or <c>Contains</c> throws, and an ordering sends the bound as it is.
-    /// </summary>
-    private void CompareDecimal(PropertyModel property, object? value, bool ordering = false)
-    {
-        if (value is null || (Nullable.GetUnderlyingType(property.Type) ?? property.Type) != typeof(decimal))
-        {
-            return;
-        }
-
-        if (_semanticKernelConnectorCompatibility)
-        {
-            // 0.3.1 sent the bound of an ordering as it is, and its keyword field compared the text of the number.
-            if (ordering)
-            {
-                return;
-            }
-
-            // The exception and the message of 0.3.1, whose request could not take a decimal value.
-            throw new NotSupportedException("Unsupported value type 'Decimal'.");
-        }
     }
 
     /// <summary>
@@ -468,8 +436,7 @@ internal sealed class ElasticsearchFilterTranslator :
     /// <summary>
     /// Gets the value to compare an element of a list field with. A list is indexed as keyword, so an element compares as the text
     /// the source serializer stored. The text of a date or a <see cref="decimal" /> can differ for equal values, with another
-    /// offset or kind, or 8.50 for 8.5: they throw <see cref="NotSupportedException" />, as in
-    /// Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.
+    /// offset or kind, or 8.50 for 8.5: they throw <see cref="NotSupportedException" />.
     /// </summary>
     private FieldValue ToListElementValue(object? value)
     {
@@ -478,10 +445,8 @@ internal sealed class ElasticsearchFilterTranslator :
             return ToFieldValue(value);
         }
 
-        // With the option, the exception and the message of 0.3.1, whose request could not take these values.
-        throw new NotSupportedException(_semanticKernelConnectorCompatibility
-            ? $"Unsupported value type '{value.GetType().Name}'."
-            : $"A filter on the elements of a list of {value.GetType().Name} is not supported: Elasticsearch indexes a list as keyword, " +
+        throw new NotSupportedException(
+            $"A filter on the elements of a list of {value.GetType().Name} is not supported: Elasticsearch indexes a list as keyword, " +
               $"so an element compares as text, and the text of a {value.GetType().Name} can differ for equal values.");
     }
 

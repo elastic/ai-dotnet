@@ -74,19 +74,6 @@ public class ElasticsearchJsonConverterFilterTests(ElasticsearchFixture fixture)
         Assert.Equal(["empty", "first"], isNotNull.Select(r => r.Key).OrderBy(key => key, StringComparer.Ordinal));
     }
 
-    // SemanticKernelConnectorCompatibility sends the value, as 0.3.1 did: the converter stored the Guid without hyphens, so the
-    // filter finds no record.
-    [Fact]
-    public async Task With_SemanticKernelConnectorCompatibility_a_filter_sends_the_value()
-    {
-        var store = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = true });
-        var collection = await CreateCollectionAsync(store, "converterfilters_sk");
-
-        var keys = await collection.GetAsync(r => r.Id == First, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation);
-
-        Assert.Empty(keys);
-    }
-
     [Fact]
     public async Task A_converter_of_the_source_serializer_writes_the_value_of_the_filter()
     {

@@ -74,15 +74,13 @@ public class ElasticsearchScoreTests(ElasticsearchFixture fixture) : IClassFixtu
 
     // A short array of numbers comes from the dynamic mapping as float, not as a vector field: the search fails in Elasticsearch,
     // as with Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_float_field_from_the_dynamic_mapping_fails_the_search_in_Elasticsearch(bool compatibility)
+    [Fact]
+    public async Task A_float_field_from_the_dynamic_mapping_fails_the_search_in_Elasticsearch()
     {
-        var name = fixture.TestStore.AdjustCollectionName($"dynamic_float_{compatibility}");
+        var name = fixture.TestStore.AdjustCollectionName("dynamic_float");
         await ElasticsearchRequests.CreateIndexAsync(Client, name, ElasticsearchRequests.TextIndex);
         await ElasticsearchRequests.WriteDocumentAsync(Client, name, "same");
-        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new() { SemanticKernelConnectorCompatibility = compatibility })
+        var collection = fixture.TestStore.DefaultVectorStore
             .GetDynamicCollection(name, Definition(DistanceFunction.CosineSimilarity, IndexKind.Flat, dimensions: 4));
 
         var exception = await Assert.ThrowsAsync<VectorStoreException>(

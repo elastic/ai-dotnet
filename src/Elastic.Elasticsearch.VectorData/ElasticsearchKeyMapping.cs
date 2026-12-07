@@ -65,8 +65,7 @@ internal static class ElasticsearchKeyMapping
     }
 
     // A document written by other code can have an _id that is not a value of the key type. A dynamic collection throws
-    // VectorStoreException for it, and with SemanticKernelConnectorCompatibility returns it as a string, as
-    // Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did.
+    // VectorStoreException for it.
     private static VectorStoreException NotAKey(string id, Type keyType)
         => new($"The document id '{id}' is not a value of the key type '{keyType.Name}'.");
 
