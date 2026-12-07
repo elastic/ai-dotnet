@@ -430,14 +430,15 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Build search query.
 
         // A quantized index (int8, int4) ranks by approximate scores: Elasticsearch scores the best candidates again from their
-        // vectors, which it ignores for an index that does not quantize.
+        // vectors, which it ignores for an index that does not quantize. A server before 8.18 refuses rescore_vector.
+        var takesRescoreVector = await _elasticsearchClient.TakesRescoreVectorAsync(cancellationToken).ConfigureAwait(false);
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
             QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
             K = k,
             NumCandidates = numCandidates,
-            RescoreVector = new RescoreVector(RescoreOversample)
+            RescoreVector = takesRescoreVector ? new RescoreVector(RescoreOversample) : null
         };
 
         // The float _score loses a distance close to the query: a threshold compares the value of the function computed from the

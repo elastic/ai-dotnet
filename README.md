@@ -92,7 +92,8 @@ against Elasticsearch 8.19, an `EuclideanDistance` below about 0.0002, a `Euclid
 `CosineDistance` below about 0.0000001 comes back as 0, and a similarity that close to 1 as 1. With `ScoreThreshold`,
 the search gets the vector of every hit, compares the threshold with the value of the distance function computed from
 it, and returns that value as the score. In an index that quantizes the vectors (`int8` and `int4` index kinds),
-Elasticsearch scores the best candidates again from their vectors.
+Elasticsearch 8.18 or later scores the best candidates again from their vectors; the client reads the version of the
+server once.
 
 In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
 `Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do
