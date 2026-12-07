@@ -83,6 +83,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query GenerateEqual(PropertyModel property, object? value, bool negated = false)
     {
+        RejectNotIndexed(property);
         RejectPropertyConverter(property, comparesNull: value is null);
 
         var coreQuery = value switch
@@ -108,6 +109,7 @@ internal sealed class ElasticsearchFilterTranslator :
 
     private Query GenerateComparison(ExpressionType nodeType, PropertyModel property, object? value)
     {
+        RejectNotIndexed(property);
         RejectPropertyConverter(property);
 
         if (value is DateTime or DateTimeOffset)
@@ -177,6 +179,7 @@ internal sealed class ElasticsearchFilterTranslator :
             throw new NotSupportedException("Unsupported method call: Enumerable.Any.");
         }
 
+        RejectNotIndexed(property);
         RejectPropertyConverter(property);
 
         // The source serializer writes a byte[] as base64 text, so Elasticsearch has no element of it to compare.
@@ -221,6 +224,7 @@ internal sealed class ElasticsearchFilterTranslator :
                     throw new NotSupportedException("Value must be a constant.");
                 }
 
+                RejectNotIndexed(enumerableProperty);
                 RejectPropertyConverter(enumerableProperty);
 
                 return new TermsQuery(enumerableProperty.StorageName, new TermsQueryField([ToListElementValue(constant.Value)]));
@@ -260,6 +264,7 @@ internal sealed class ElasticsearchFilterTranslator :
                 throw new NotSupportedException("Unsupported item type in Contains filter.");
             }
 
+            RejectNotIndexed(property);
             RejectPropertyConverter(property);
 
             var elementList = elements.Cast<object?>().ToList();
@@ -278,6 +283,19 @@ internal sealed class ElasticsearchFilterTranslator :
             }
 
             return new TermsQuery(property.StorageName, new TermsQueryField(values.ToArray()));
+        }
+    }
+
+    /// <summary>
+    /// Throws for a filter on a data property with neither <c>IsIndexed</c> nor <c>IsFullTextIndexed</c>: the index maps it as a
+    /// keyword that is not indexed, whatever its type, so Elasticsearch would compare text, or find nothing.
+    /// </summary>
+    private static void RejectNotIndexed(PropertyModel property)
+    {
+        if (property is DataPropertyModel { IsIndexed: false, IsFullTextIndexed: false })
+        {
+            throw new NotSupportedException(
+                $"A filter on the data property '{property.ModelName}' is not supported: set IsIndexed on it, so the index maps it with its type and can compare it.");
         }
     }
 

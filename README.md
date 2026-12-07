@@ -95,21 +95,23 @@ it, and returns that value as the score. In an index that quantizes the vectors 
 Elasticsearch scores the best candidates again from their vectors.
 
 In a filter, dates compare as instants and to the millisecond, as a date field keeps them: a `DateTime` with the kind
-`Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do not
-count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the text.
-`Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list is
-indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts.
-A `null` among the values of `Any` with `Contains` throws `NotSupportedException`, since Elasticsearch does not index the
-`null` elements of a list. A filter that compares a property with a `[JsonConverter]` to a value throws
-`NotSupportedException`: the converter can store a text that the value of the filter is not, such as a `Guid` without
-hyphens. A comparison with `null` works, since it compares the presence of the field, unless the converter handles
-`null`. In an equality, `Contains` or `Any`, a converter of the source serializer writes the value of the filter too
-only for a `decimal`, a `Guid`, a `DateOnly` or a `TimeOnly`, and in `Any` also for a `float`, a `double` or a `ulong`.
-For a `DateTime` or a `DateTimeOffset`, every comparison takes the date as the converter writes it, as 0.3.1 did in a
-range, and to the precision of its text, such as the second for a format without milliseconds; without a converter, as
-an instant to the millisecond. For other types, such as `string`, the other numbers and `bool`, the filter sends the
-value, and does not find a record whose converter stored another text. A search throws `ArgumentOutOfRangeException` for
-`top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000 nearest neighbors Elasticsearch finds.
+`Unspecified` counts as UTC, one with the kind `Local` converts with its offset, and the ticks below a millisecond do
+not count. `string.Contains` on a full-text property is not supported in a filter; `HybridSearchAsync` searches the
+text. `Contains` and `Any` on a list of `DateTime`, `DateTimeOffset` or `decimal` throw `NotSupportedException`: a list
+is indexed as `keyword`, which compares the text of an element, and equal dates or decimals can have different texts. A
+`null` among the values of `Any` with `Contains` throws `NotSupportedException`, since Elasticsearch does not index the
+`null` elements of a list. A filter on a data property with neither `IsIndexed` nor `IsFullTextIndexed` throws
+`NotSupportedException`, since the index maps it as a `keyword` that is not indexed. A filter that compares a property
+with a `[JsonConverter]` to a value throws `NotSupportedException`: the converter can store a text that the value of the
+filter is not, such as a `Guid` without hyphens. A comparison with `null` works, since it compares the presence of the
+field, unless the converter handles `null`. In an equality, `Contains` or `Any`, a converter of the source serializer
+writes the value of the filter too only for a `decimal`, a `Guid`, a `DateOnly` or a `TimeOnly`, and in `Any` also for a
+`float`, a `double` or a `ulong`. For a `DateTime` or a `DateTimeOffset`, every comparison takes the date as the
+converter writes it, as 0.3.1 did in a range, and to the precision of its text, such as the second for a format without
+milliseconds; without a converter, as an instant to the millisecond. For other types, such as `string`, the other
+numbers and `bool`, the filter sends the value, and does not find a record whose converter stored another text. A search
+throws `ArgumentOutOfRangeException` for `top` below 1, a negative `Skip`, or `top` and `Skip` together above the 10,000
+nearest neighbors Elasticsearch finds.
 
 ## Getting Started
 
