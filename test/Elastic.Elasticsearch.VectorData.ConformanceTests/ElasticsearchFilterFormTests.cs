@@ -65,6 +65,12 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         ["NullableCount <= null"] = r => r.NullableCount <= NoCount,
         ["null < NullableCount"] = r => NoCount < r.NullableCount,
         ["not NullableCount > null"] = r => !(r.NullableCount > NoCount),
+
+        // The key is the _id of the document, which has no field for it.
+        ["Key == seven"] = r => r.Key == "seven",
+        ["Key != seven"] = r => r.Key != "seven",
+        ["Contains Key"] = r => new[] { "five", "nine" }.Contains(r.Key),
+        ["Key == seven and Count > 5"] = r => r.Key == "seven" && r.Count > 5,
     };
 
     [Theory]
@@ -80,6 +86,19 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         Assert.Equal(expected, actual);
     }
 
+    // Elasticsearch has no range on _id, which the key is.
+    [Fact]
+    public async Task A_range_on_the_key_throws_NotSupportedException()
+    {
+        var collection = fixture.TestStore.DefaultVectorStore.GetCollection<long, LongKeyRecord>(fixture.TestStore.AdjustCollectionName("filterforms_longkey"));
+        await collection.EnsureCollectionExistsAsync(Cancellation);
+
+        var exception = await Assert.ThrowsAsync<NotSupportedException>(
+            async () => await collection.GetAsync(r => r.Key > 5, top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation));
+
+        Assert.Contains("_id", exception.Message, StringComparison.Ordinal);
+    }
+
     private async Task<VectorStoreCollection<string, Record>> CreateCollectionAsync()
     {
         var collection = fixture.TestStore.DefaultVectorStore.GetCollection<string, Record>(fixture.TestStore.AdjustCollectionName("filterforms_2"));
@@ -91,6 +110,15 @@ public class ElasticsearchFilterFormTests(ElasticsearchFixture fixture) : IClass
         }
 
         return collection;
+    }
+
+    public sealed class LongKeyRecord
+    {
+        [VectorStoreKey]
+        public long Key { get; set; }
+
+        [VectorStoreVector(4)]
+        public ReadOnlyMemory<float> Vector { get; set; }
     }
 
     public sealed class Record

@@ -87,9 +87,9 @@ internal sealed class ElasticsearchFilterTranslator :
 
         var coreQuery = value switch
         {
-            null => new BoolQuery { MustNot = [ new ExistsQuery(property.StorageName) ] },
+            null => new BoolQuery { MustNot = [ new ExistsQuery(FieldName(property)) ] },
             DateTime or DateTimeOffset => GenerateDateQuery(ExpressionType.Equal, property, value),
-            _ => new TermQuery(property.StorageName, ToFieldValue(value))
+            _ => new TermQuery(FieldName(property), ToFieldValue(property, value))
         };
 
         return negated
@@ -126,6 +126,12 @@ internal sealed class ElasticsearchFilterTranslator :
     {
         RejectNotIndexed(property);
         RejectPropertyConverter(property);
+
+        if (property is KeyPropertyModel)
+        {
+            throw new NotSupportedException(
+                $"A range on the key property '{property.ModelName}' is not supported: the key is the _id of the document, which Elasticsearch does not compare by range. Use == or Contains.");
+        }
 
         // A comparison with null is false in C#: no record. A range without bounds would take every record with the field.
         if (value is null)
@@ -296,21 +302,28 @@ internal sealed class ElasticsearchFilterTranslator :
                 return new BoolQuery { Should = elementList.Select(element => GenerateEqual(property, element)).ToArray(), MinimumShouldMatch = 1 };
             }
 
-            var values = elementList.Where(element => element is not null).Select(ToFieldValue).ToArray();
-            Query terms = new TermsQuery(property.StorageName, new TermsQueryField(values));
+            var values = elementList.Where(element => element is not null).Select(element => ToFieldValue(property, element!)).ToArray();
+            Query terms = new TermsQuery(FieldName(property), new TermsQueryField(values));
             if (!elementList.Contains(null))
             {
                 return terms;
             }
 
             // null is the records without the field, which a terms query does not take: Elasticsearch answers 400 for it.
-            Query missing = new BoolQuery { MustNot = [new ExistsQuery(property.StorageName)] };
+            Query missing = new BoolQuery { MustNot = [new ExistsQuery(FieldName(property))] };
 
             return values.Length == 0
                 ? missing
                 : new BoolQuery { Should = [terms, missing], MinimumShouldMatch = 1 };
         }
     }
+
+    // The key of a record is the _id of its document, which has no field for it.
+    private static string FieldName(PropertyModel property) => property is KeyPropertyModel ? "_id" : property.StorageName;
+
+    // The value of the key is the id the connector writes for it.
+    private FieldValue ToFieldValue(PropertyModel property, object value)
+        => property is KeyPropertyModel ? FieldValue.String(ElasticsearchKeyMapping.KeyToElasticsearchId(value)) : ToFieldValue(value);
 
     /// <summary>
     /// Gets the value of a constant, also of one converted to its nullable type, as C# writes a value compared with a nullable
