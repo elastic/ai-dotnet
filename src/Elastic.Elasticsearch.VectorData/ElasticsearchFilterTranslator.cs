@@ -22,19 +22,12 @@ internal sealed class ElasticsearchFilterTranslator :
 {
     private readonly IElasticsearchClientSettings _elasticsearchClientSettings;
     private readonly bool _semanticKernelConnectorCompatibility;
-    private readonly List<PropertyModel> _decimalProperties = [];
 
     public ElasticsearchFilterTranslator(IElasticsearchClientSettings elasticsearchClientSettings, bool semanticKernelConnectorCompatibility)
     {
         _elasticsearchClientSettings = elasticsearchClientSettings;
         _semanticKernelConnectorCompatibility = semanticKernelConnectorCompatibility;
     }
-
-    /// <summary>
-    /// Gets the decimal properties the filter compares with a value. A filter compares a decimal as a number, which takes a double
-    /// field, so the collection checks the mapping of the index for them before the request.
-    /// </summary>
-    public IReadOnlyCollection<PropertyModel> DecimalProperties => _decimalProperties;
 
     public Query? Translate(LambdaExpression? lambdaExpression, CollectionModel model)
     {
@@ -335,9 +328,8 @@ internal sealed class ElasticsearchFilterTranslator :
     }
 
     /// <summary>
-    /// Notes a comparison of a decimal property with a value, which needs the mapping. SemanticKernelConnectorCompatibility
-    /// compares as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did, which maps a decimal as keyword: an equality or
-    /// <c>Contains</c> throws, and an ordering compares text, so 10 is less than 9.5.
+    /// Compares a decimal property with a value as Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 did with
+    /// SemanticKernelConnectorCompatibility: an equality or <c>Contains</c> throws, and an ordering sends the bound as it is.
     /// </summary>
     private void CompareDecimal(PropertyModel property, object? value, bool ordering = false)
     {
@@ -356,11 +348,6 @@ internal sealed class ElasticsearchFilterTranslator :
 
             // The exception and the message of 0.3.1, whose request could not take a decimal value.
             throw new NotSupportedException("Unsupported value type 'Decimal'.");
-        }
-
-        if (!_decimalProperties.Contains(property))
-        {
-            _decimalProperties.Add(property);
         }
     }
 
@@ -508,12 +495,18 @@ internal sealed class ElasticsearchFilterTranslator :
         => value is float or double or ulong ? SerializedText(value) : ToListElementValue(value);
 
     /// <summary>
-    /// Gets the value to compare a field with. A <c>DateOnly</c>, a <c>TimeOnly</c>, a <see cref="decimal" /> or a
-    /// <see cref="Guid" /> is compared with the text the source serializer stores it as.
+    /// Gets the value to compare a field with. A <c>DateOnly</c>, a <c>TimeOnly</c> or a <see cref="Guid" /> is compared with the
+    /// text the source serializer stores it as, and a <see cref="decimal" /> with its number.
     /// </summary>
     private FieldValue ToFieldValue(object? value)
     {
-        var serializeAsText = value is decimal or Guid;
+        // A decimal is a double field, which compares the number.
+        if (value is decimal number)
+        {
+            return FieldValue.Double((double)number);
+        }
+
+        var serializeAsText = value is Guid;
 #if NET
         serializeAsText |= value is DateOnly or TimeOnly;
 #endif

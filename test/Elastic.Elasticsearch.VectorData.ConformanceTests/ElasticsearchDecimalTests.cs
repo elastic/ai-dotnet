@@ -49,20 +49,6 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         Assert.Contains("\"price\":{\"type\":\"keyword\"}", await ElasticsearchRequests.GetMappingAsync(ElasticsearchTestStore.Instance.Client, collection.Name), StringComparison.Ordinal);
     }
 
-    // An index of Elastic.SemanticKernel.Connectors.Elasticsearch 0.3.1 maps a decimal as keyword, which compares text: 8.5 does not
-    // find 8.50, and 10 is less than 9.5. Without SemanticKernelConnectorCompatibility a comparison throws after the collection reads
-    // the mapping.
-    [Fact]
-    public async Task Comparisons_on_a_keyword_decimal_throw_NotSupportedException()
-    {
-        var name = (await CreateCollectionAsync("keyword_decimal", compatibility: true)).Name;
-        var collection = ElasticsearchTestStore.Instance.GetVectorStore(new()).GetCollection<string, Record>(name);
-
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price > 9.5m));
-        await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => Prices.Contains(r.Price)));
-    }
-
     // SemanticKernelConnectorCompatibility compares a decimal as 0.3.1 did on its keyword field: an equality and Contains throw the
     // exception of 0.3.1, with its message, and an ordering compares text, so 10.0 is not greater than 9.5, and both 8.50 and 10.0
     // are at most 9.5. The same filters on 0.3.1 give the same results.
@@ -96,21 +82,6 @@ public class ElasticsearchDecimalTests(ElasticsearchFixture fixture) : IClassFix
         var exception = await Assert.ThrowsAsync<NotSupportedException>(() => GetKeysAsync(collection, r => r.Price == 8.5m));
 
         Assert.Equal(DecimalMessageOf031, exception.Message);
-    }
-
-    // The collection reads the mapping for a filter that compares a decimal only.
-    [Fact]
-    public async Task The_mapping_is_read_for_a_comparison_on_a_decimal_only()
-    {
-        var name = (await CreateCollectionAsync(nameof(The_mapping_is_read_for_a_comparison_on_a_decimal_only), compatibility: false)).Name;
-        var client = new CountingElasticsearchClient(ElasticsearchTestStore.Instance.Client);
-        using var collection = new ElasticsearchCollection<string, Record>(() => client, name);
-
-        Assert.Equal(["ten"], await GetKeysAsync(collection, r => r.Name == "ten"));
-        Assert.Equal(0, client.Reads);
-
-        Assert.Equal(["two_digits"], await GetKeysAsync(collection, r => r.Price == 8.5m));
-        Assert.Equal(1, client.Reads);
     }
 
     private static readonly decimal[] Prices = [8.5m];

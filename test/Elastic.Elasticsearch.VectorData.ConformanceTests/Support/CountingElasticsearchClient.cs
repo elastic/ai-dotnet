@@ -10,26 +10,12 @@ using Elastic.Clients.Elasticsearch.QueryDsl;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests.Support;
 
-// Counts the reads of the mapping and the searches the collection sends to Elasticsearch, also when they run at once. A test
-// client that answers the read its own way overrides ReadFieldMappingsAsync.
-internal class CountingElasticsearchClient(ElasticsearchClient client, bool ownsClient = false) : MockableElasticsearchClient(client, ownsClient)
+// Counts the searches the collection sends to Elasticsearch, also when they run at once.
+internal sealed class CountingElasticsearchClient(ElasticsearchClient client, bool ownsClient = false) : MockableElasticsearchClient(client, ownsClient)
 {
-    private int _reads;
     private int _searches;
 
-    public int Reads => Volatile.Read(ref _reads);
-
     public int Searches => Volatile.Read(ref _searches);
-
-    public sealed override Task<string> GetFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken = default)
-    {
-        Interlocked.Increment(ref _reads);
-        return ReadFieldMappingsAsync(indexName, fieldNames, cancellationToken);
-    }
-
-    // The read of the mapping of Elasticsearch, which a test client can replace.
-    protected virtual Task<string> ReadFieldMappingsAsync(string indexName, IEnumerable<string> fieldNames, CancellationToken cancellationToken)
-        => base.GetFieldMappingsAsync(indexName, fieldNames, cancellationToken);
 
     public override Task<IReadOnlyCollection<Hit<JsonObject>>> SearchAsync(
         IndexName indexName, Query query, ICollection<SortOptions>? sort, Fields? sourceExcludes, int? from, int? size, CancellationToken cancellationToken = default)

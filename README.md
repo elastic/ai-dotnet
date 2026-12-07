@@ -46,13 +46,8 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
 
 - The score of `SearchAsync` is the value of the distance function of the vector property instead of the Elasticsearch
   `_score`. For `CosineSimilarity` an orthogonal vector scores 0 instead of 0.5, and an opposite vector -1 instead of 0;
-  for `EuclideanDistance` an exact match scores 0 instead of 1. To score, `SearchAsync` reads the similarity of the
-  field from the mapping of the index. A similarity the distance function cannot score throws
-  `InvalidOperationException`. So do the indices of an alias or a pattern with different similarities, and the element
-  types `bit` and `byte` with `dot_product`, whose scores Elasticsearch computes another way. An API key without the
-  privilege `view_index_metadata` cannot read the mapping, so every `SearchAsync` then throws
-  `InvalidOperationException`, which names the privilege and `SemanticKernelConnectorCompatibility`. So does
-  `SearchAsync` on an index of a remote cluster, `cluster:index`, whose mapping no client can read.
+  for `EuclideanDistance` an exact match scores 0 instead of 1. The score takes the similarity the connector creates the
+  index with for the distance function: an index created by hand or by 0.3.1 with another similarity scores wrong.
 - A dynamic collection returns the key of a record with the type of the key property, such as a `Guid` or a `long`,
   instead of a `string`. A document id that is not a value of that type as the connector writes it, such as `+5` or an
   uppercase `Guid`, throws `VectorStoreException`.
@@ -60,23 +55,20 @@ The provider follows `Microsoft.Extensions.VectorData`, and so differs from
   `InvalidOperationException`. For a distance function, `SearchAsync` throws it too, also on an existing index, where
   0.3.1 searched and returned the `_score`.
 - A new index for `DotProductSimilarity` uses the similarity `max_inner_product` instead of `dot_product`, so it takes
-  vectors that are not unit-length. An existing index keeps its similarity, and its scores follow it.
+  vectors that are not unit-length. An index that 0.3.1 created has `dot_product`, whose scores come back wrong with
+  `DotProductSimilarity`: declare `CosineSimilarity`, which scores it right since its vectors are unit-length, or create
+  the index again.
 - A vector property that sets an index kind and no distance function gets that index kind in a new index, instead of
   `int8_hnsw`.
 - A `decimal` data property is a `double` in a new index instead of a `keyword`, so a filter compares numbers: `8.5` and
   `8.50` are equal, and `10` is greater than `9.5`. Two values that differ only after 15 to 17 significant digits are
-  equal in a filter. An existing index keeps its mapping: a filter that compares a `decimal` reads the mapping, and
-  throws `NotSupportedException` where the field is not a `double`, as in an index created by 0.3.1, where the API key
-  cannot read the mapping, which needs the privilege `view_index_metadata`, or where the index is on a remote cluster.
-
-A collection reads only the fields of the mapping that a search or a filter needs, and keeps them where every index of
-its name has them. `EnsureCollectionExistsAsync` and `EnsureCollectionDeletedAsync` read them again, and so does a new
-collection object: an index that another process recreates with another mapping needs one of the three.
+  equal in a filter. An index that 0.3.1 created keeps its `keyword` field, where a filter compares text: create the
+  index again.
 
 To keep these six points as `Elastic.SemanticKernel.Connectors.Elasticsearch` 0.3.1 had them, set
 `SemanticKernelConnectorCompatibility` to `true` in `ElasticsearchVectorStoreOptions` or
-`ElasticsearchCollectionOptions`. With it, `SearchAsync` returns the `_score`, `ScoreThreshold` compares the `_score`,
-and no operation reads the mapping. What 0.3.1 refused or got wrong keeps working with it: the filters `r => true` and
+`ElasticsearchCollectionOptions`. With it, `SearchAsync` returns the `_score`, and `ScoreThreshold` compares the
+`_score`. What 0.3.1 refused or got wrong keeps working with it: the filters `r => true` and
 `r => false`, on dates, times and `Guid`, and `Any` with `Contains`; a distance function without an index kind; the
 distance functions `CosineDistance`, `NegativeDotProductSimilarity` and `EuclideanSquaredDistance`; and a search that
 asks for more than 10 records, whose `top` and `Skip` are checked before the request. With it, a filter compares a
