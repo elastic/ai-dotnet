@@ -103,11 +103,11 @@ public class ElasticsearchVectorStore :
             });
     }
 
-    /// <inheritdoc />
 #if NET8_0_OR_GREATER
+    /// <inheritdoc />
     public override ElasticsearchDynamicCollection GetDynamicCollection(string name, VectorStoreCollectionDefinition definition)
 #else
-
+    /// <inheritdoc />
     public override VectorStoreCollection<object, Dictionary<string, object?>> GetDynamicCollection(string name, VectorStoreCollectionDefinition definition)
 #endif
     {
