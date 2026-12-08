@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Elastic.Clients.Elasticsearch;
@@ -97,7 +96,7 @@ internal sealed class ElasticsearchDynamicMapper :
             var value = property.GetValueAsObject(dataModel);
 
             // TODO: Use JsonSerializerOptions.DefaultIgnoreCondition
-            document.Add(property.StorageName, (value is null) ? null : SerializeSource(value, _elasticsearchClientSettings));
+            document.Add(property.StorageName, (value is null) ? null : ElasticsearchSourceSerializer.SerializeToNode(_elasticsearchClientSettings, value));
         }
 
         return (keyValue, document);
@@ -111,7 +110,7 @@ internal sealed class ElasticsearchDynamicMapper :
         var dataModel = new Dictionary<string, object?>();
 
         var keyProperty = _model.KeyProperty;
-        keyProperty.SetValueAsObject(dataModel, storageModel.id);
+        keyProperty.SetValueAsObject(dataModel, storageModel.id is null ? null : ElasticsearchKeyMapping.ElasticsearchIdToKey(storageModel.id, keyProperty.Type));
 
         foreach (var property in _model.Properties)
         {
@@ -175,20 +174,5 @@ internal sealed class ElasticsearchDynamicMapper :
 
             return array;
         }
-    }
-
-    private static JsonNode SerializeSource<T>(T obj, IElasticsearchClientSettings settings)
-    {
-        if (settings.SourceSerializer.TryGetJsonSerializerOptions(out var options))
-        {
-            return JsonSerializer.SerializeToNode(obj, options)!;
-        }
-
-        using var stream = settings.MemoryStreamFactory.Create();
-
-        settings.SourceSerializer.Serialize(obj, stream);
-        stream.Position = 0;
-
-        return settings.SourceSerializer.Deserialize<JsonNode>(stream);
     }
 }

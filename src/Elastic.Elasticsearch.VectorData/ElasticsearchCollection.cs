@@ -15,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Elastic.Clients.Elasticsearch;
+using Elastic.Clients.Elasticsearch.Core.Search;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Elastic.Transport;
 
@@ -223,7 +224,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
             return default;
         }
 
-        return _mapper.MapFromStorageToDataModel(storageModel.Value, includeVectors);
+        return MapFromStorageToDataModel("get", storageModel.Value, includeVectors);
     }
 
     /// <inheritdoc />
@@ -254,8 +255,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         Verify.NotLessThan(top, 1);
 
         options ??= new();
+        Verify.NotLessThan(options.Skip, 0);
 
-        var translatedFilter = new ElasticsearchFilterTranslator().Translate(filter, _model);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
+        var translatedFilter = translator.Translate(filter, _model);
         var orderByValues = options.OrderBy?.Invoke(new()).Values;
 
         List<SortOptions>? sort = null;
@@ -292,7 +295,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map results.
 
-        var mappedResults = hits.Select(x => _mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors));
+        var mappedResults = hits.Select(x => MapFromStorageToDataModel("search", (x.Id, x.Source!), options.IncludeVectors));
 
         foreach (var result in mappedResults)
         {
@@ -398,9 +401,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Verify.NotNull(searchValue);
+        Verify.NotLessThan(top, 1);
 
         options ??= DefaultVectorSearchOptions;
-        ThrowIfScoreThresholdSet(options.ScoreThreshold);
+        Verify.NotLessThan(options.Skip, 0);
 
         if (options.IncludeVectors && _model.EmbeddingGenerationRequired)
         {
@@ -408,23 +412,34 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
 
         var vectorProperty = _model.GetVectorPropertyOrSingle(options);
-        var searchVector = await GetSearchVectorAsync(searchValue, vectorProperty, cancellationToken).ConfigureAwait(false);
+        var searchVector = GetSearchVector(searchValue, vectorProperty);
 
         // Build filter queries.
 
-        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
+        var filter = translator.Translate(options.Filter, _model);
+        var k = GetK(top, options.Skip);
+        var numCandidates = GetNumCandidates(top, options.Skip);
+
+        // A distance function Elasticsearch has no similarity for is an error of the model, which throws before any request.
+        // The value of the distance function comes from the similarity the connector creates the index with for it.
+        var function = ElasticsearchDistanceFunction.Get(vectorProperty);
+
+        var queryVector = await searchVector(cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
-            QueryVector = searchVector,
+            QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
-            K = 10,
-            NumCandidates = 20
+            K = k,
+            NumCandidates = numCandidates
         };
 
-        // TODO: factors
+        // The float _score loses a distance close to the query: a threshold compares the value of the function computed from the
+        // vector of each hit, which the search gets for it.
+        var exactScores = options.ScoreThreshold is not null;
 
         // Execute search query.
 
@@ -434,7 +449,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     Name,
                     knnQuery,
                     null,
-                    options.IncludeVectors ? null : _vectorFields,
+                    options.IncludeVectors || exactScores ? null : _vectorFields,
                     options.Skip,
                     top,
                     cancellationToken: cancellationToken))
@@ -442,7 +457,15 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Map to date model.
 
-        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors), x.Score));
+        var scored = exactScores
+            ? hits.Select(x => (Hit: x, Score: (double?)function.Exact(queryVector as IReadOnlyList<float> ?? [.. queryVector], StoredVector(x, vectorProperty))))
+                .OrderBy(x => function.BestFirst(x.Score!.Value))
+            : hits.Select(x => (Hit: x, Score: function.Score(x.Score)));
+
+        // A threshold keeps the records whose value is at least it for a similarity, and at most it for a distance.
+        var mappedResults = scored
+            .Where(x => options.ScoreThreshold is not { } threshold || (x.Score is { } score && function.MeetsThreshold(score, threshold)))
+            .Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Hit.Id, x.Hit.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
         {
@@ -465,21 +488,27 @@ public class ElasticsearchCollection<TKey, TRecord> :
         // Resolve options.
 
         options ??= DefaultKeywordVectorizedHybridSearchOptions;
+        Verify.NotLessThan(options.Skip, 0);
         ThrowIfScoreThresholdSet(options.ScoreThreshold);
 
         var vectorProperty = _model.GetVectorPropertyOrSingle<TRecord>(new() { VectorProperty = options.VectorProperty });
-        var searchVector = await GetSearchVectorAsync(searchValue, vectorProperty, cancellationToken).ConfigureAwait(false);
+        var searchVector = GetSearchVector(searchValue, vectorProperty);
         var textDataProperty = _model.GetFullTextDataPropertyOrSingle(options.AdditionalProperty);
 
         // Build filter queries.
 
-        var filter = new ElasticsearchFilterTranslator().Translate(options.Filter, _model);
+        var translator = new ElasticsearchFilterTranslator(_elasticsearchClient.ElasticsearchClient.ElasticsearchClientSettings);
+        var filter = translator.Translate(options.Filter, _model);
+        var k = GetK(top, options.Skip);
+        var numCandidates = GetNumCandidates(top, options.Skip);
+
+        var queryVector = await searchVector(cancellationToken).ConfigureAwait(false);
 
         // Build search query.
 
-        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: 10, numCandidates: 20)
+        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: k, numCandidates: numCandidates)
         {
-            QueryVector = searchVector,
+            QueryVector = queryVector,
             Filter = filter is null ? null : [filter]
         };
 
@@ -505,12 +534,13 @@ public class ElasticsearchCollection<TKey, TRecord> :
                     options.IncludeVectors ? null : _vectorFields,
                     options.Skip,
                     top,
+                    k,
                     cancellationToken: cancellationToken))
             .ConfigureAwait(false);
 
         // Map to date model.
 
-        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(_mapper.MapFromStorageToDataModel((x.Id, x.Source!), options.IncludeVectors), x.Score));
+        var mappedResults = hits.Select(x => new VectorSearchResult<TRecord>(MapFromStorageToDataModel("search", (x.Id, x.Source!), options.IncludeVectors), x.Score));
 
         foreach (var result in mappedResults)
         {
@@ -518,43 +548,71 @@ public class ElasticsearchCollection<TKey, TRecord> :
         }
     }
 
+    // The candidates Elasticsearch takes for a kNN search, and so the most nearest neighbors it finds.
+    private const int MaxCandidates = 10_000;
+
+    // The nearest neighbors a kNN search finds: enough for the records the caller skips and takes, and at least 10.
+    private static int GetK(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
+    {
+        if ((long)top + skip > MaxCandidates)
+        {
+            // top when it is over the limit alone, Skip when it brings the sum over.
+            var message = $"top {top} + Skip {skip} is {(long)top + skip}, and Elasticsearch finds at most {MaxCandidates} nearest neighbors.";
+            throw top > MaxCandidates
+                ? new ArgumentOutOfRangeException(nameof(top), top, message)
+                : new ArgumentOutOfRangeException(skipName, skip, message);
+        }
+
+        return Math.Max(10, top + skip);
+    }
+
+    // The candidates on each shard: twice the neighbors, at least 20, and no more than Elasticsearch takes.
+    private static int GetNumCandidates(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
+        => Math.Min(MaxCandidates, Math.Max(20, 2 * GetK(top, skip, skipName)));
+
+    // The vector of a hit as the document stores it, which a threshold compares the query with.
+    private double[] StoredVector(Hit<JsonObject> hit, VectorPropertyModel vectorProperty)
+        => hit.Source?[vectorProperty.StorageName] is JsonArray vector && vector.All(value => value is JsonValue)
+            ? vector.Select(value => value!.GetValue<double>()).ToArray()
+            : throw new InvalidOperationException(
+                $"The record '{hit.Id}' of '{Name}' has no vector '{vectorProperty.StorageName}' of numbers in its source, which a score " +
+                "threshold compares with the query: the float score of Elasticsearch loses the distances close to the query.");
+
+    // A hybrid search scores with reciprocal rank fusion, not with the distance function: a threshold can't be compared with it.
     private static void ThrowIfScoreThresholdSet(double? scoreThreshold)
     {
         if (scoreThreshold is not null)
         {
-            throw new NotSupportedException("Score thresholds are not supported by the Elasticsearch VectorStore.");
+            throw new NotSupportedException(
+                "HybridSearchAsync does not support ScoreThreshold: Elasticsearch scores a hybrid search with reciprocal rank fusion, " +
+                "which follows the ranks of the results, not the value of the distance function. SearchAsync supports ScoreThreshold.");
         }
     }
 
-    private static async ValueTask<ICollection<float>> GetSearchVectorAsync<TInput>(TInput searchValue, VectorPropertyModel vectorProperty, CancellationToken cancellationToken)
+    // The search vector of a search value, from one look at its type: the value itself where it is a vector, or the vector that
+    // the embedding generator of the property makes from it, which usually calls a service. A value that is neither throws here,
+    // before the search generates the vector or searches.
+    private static Func<CancellationToken, ValueTask<ICollection<float>>> GetSearchVector<TInput>(TInput searchValue, VectorPropertyModel vectorProperty)
         where TInput : notnull
-    {
-        if (searchValue is ICollection<float> collection)
+        => searchValue switch
         {
-            return collection;
-        }
-
-        if (searchValue is IEnumerable<float> enumerable)
-        {
-            return [.. enumerable];
-        }
-
-        var memory = searchValue switch
-        {
-            ReadOnlyMemory<float> r => r,
-            Embedding<float> e => e.Vector,
+            ICollection<float> collection => _ => new(collection),
+            IEnumerable<float> enumerable => _ => new([.. enumerable]),
+            ReadOnlyMemory<float> memory => _ => new(AsArray(memory)),
+            Embedding<float> embedding => _ => new(AsArray(embedding.Vector)),
             _ when vectorProperty.EmbeddingGenerator is IEmbeddingGenerator<TInput, Embedding<float>> generator
-                => await generator.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false),
+                => async cancellationToken => AsArray(await generator.GenerateVectorAsync(searchValue, cancellationToken: cancellationToken).ConfigureAwait(false)),
 
             _ => vectorProperty.EmbeddingGenerator is null
                 ? throw new NotSupportedException(VectorDataStrings.InvalidSearchInputAndNoEmbeddingGeneratorWasConfigured(searchValue.GetType(), ElasticsearchModelBuilder.SupportedVectorTypes))
                 : throw new InvalidOperationException(VectorDataStrings.IncompatibleEmbeddingGeneratorWasConfiguredForInputType(typeof(TInput), vectorProperty.EmbeddingGenerator.GetType()))
         };
 
-        return MemoryMarshal.TryGetArray(memory, out var segment) && segment.Count == segment.Array!.Length
-            ? segment.Array
+    // The vector as an array, without a copy where it fills its array.
+    private static float[] AsArray(ReadOnlyMemory<float> memory)
+        => MemoryMarshal.TryGetArray(memory, out var segment) && segment.Array is { } array && segment.Count == array.Length
+            ? array
             : memory.ToArray();
-    }
 
     /// <inheritdoc />
     public override object? GetService(Type serviceType, object? serviceKey = null)
@@ -567,6 +625,26 @@ public class ElasticsearchCollection<TKey, TRecord> :
             serviceType == typeof(ElasticsearchClient) ? _elasticsearchClient.ElasticsearchClient :
             serviceType.IsInstanceOfType(this) ? this :
             null;
+    }
+
+    // Maps a document that an operation read to a record. A dynamic collection throws VectorStoreException for a document id that is
+    // not a value of the key type; the exception gets the metadata of the operation, as the other exceptions of the collection have.
+    private TRecord MapFromStorageToDataModel(string operationName, (string? id, JsonObject document) storageModel, bool includeVectors)
+    {
+        try
+        {
+            return _mapper.MapFromStorageToDataModel(storageModel, includeVectors);
+        }
+        catch (VectorStoreException e) when (e.OperationName is null)
+        {
+            throw new VectorStoreException(e.Message, e.InnerException)
+            {
+                VectorStoreSystemName = _collectionMetadata.VectorStoreSystemName,
+                VectorStoreName = _collectionMetadata.VectorStoreName,
+                CollectionName = _collectionMetadata.CollectionName,
+                OperationName = operationName
+            };
+        }
     }
 
     /// <summary>

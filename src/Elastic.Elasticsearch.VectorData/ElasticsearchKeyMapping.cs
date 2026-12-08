@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 
+using Microsoft.Extensions.VectorData;
+
 namespace Elastic.Elasticsearch.VectorData;
 
 /// <summary>
@@ -20,18 +22,40 @@ internal static class ElasticsearchKeyMapping
             return (TKey)(object)id;
         }
 
-        if (typeof(TKey) == typeof(long))
-        {
-            return (TKey)(object)long.Parse(id, CultureInfo.InvariantCulture);
-        }
-
-        if (typeof(TKey) == typeof(Guid))
-        {
-            return (TKey)(object)Guid.Parse(id);
-        }
-
-        throw new NotSupportedException($"The provided key type '{typeof(TKey).Name}' is not supported by Elasticsearch.");
+        return (TKey)ElasticsearchIdToKey(id, typeof(TKey));
     }
+
+    public static object ElasticsearchIdToKey(string id, Type keyType)
+    {
+        if (keyType == typeof(string))
+        {
+            return id;
+        }
+
+        // Only the text the connector writes for a key: the key of "+5", " 5" or "05" would stand for the id "5", which is
+        // another document.
+        if (keyType == typeof(long))
+        {
+            return long.TryParse(id, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number)
+                && string.Equals(number.ToString(CultureInfo.InvariantCulture), id, StringComparison.Ordinal)
+                    ? number
+                    : throw NotAKey(id, keyType);
+        }
+
+        if (keyType == typeof(Guid))
+        {
+            return Guid.TryParse(id, out var guid) && string.Equals(guid.ToString(), id, StringComparison.Ordinal)
+                ? guid
+                : throw NotAKey(id, keyType);
+        }
+
+        throw new NotSupportedException($"The provided key type '{keyType.Name}' is not supported by Elasticsearch.");
+    }
+
+    // A document written by other code can have an _id that is not a value of the key type. A collection throws
+    // VectorStoreException for it.
+    private static VectorStoreException NotAKey(string id, Type keyType)
+        => new($"The document id '{id}' is not a value of the key type '{keyType.Name}'.");
 
     public static string KeyToElasticsearchId<TKey>(TKey key)
         where TKey : notnull
