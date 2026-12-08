@@ -429,16 +429,12 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build search query.
 
-        // A quantized index (int8, int4) ranks by approximate scores: Elasticsearch scores the best candidates again from their
-        // vectors, which it ignores for an index that does not quantize. A server before 8.18 refuses rescore_vector.
-        var takesRescoreVector = await _elasticsearchClient.TakesRescoreVectorAsync(cancellationToken).ConfigureAwait(false);
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
             QueryVector = queryVector,
             Filter = filter is null ? null : [filter],
             K = k,
-            NumCandidates = numCandidates,
-            RescoreVector = takesRescoreVector ? new RescoreVector(RescoreOversample) : null
+            NumCandidates = numCandidates
         };
 
         // The float _score loses a distance close to the query: a threshold compares the value of the function computed from the
@@ -573,9 +569,6 @@ public class ElasticsearchCollection<TKey, TRecord> :
     // The candidates on each shard: twice the neighbors, at least 20, and no more than Elasticsearch takes.
     private static int GetNumCandidates(int top, int skip, [CallerArgumentExpression(nameof(skip))] string skipName = "")
         => Math.Min(MaxCandidates, Math.Max(20, 2 * GetK(top, skip, skipName)));
-
-    // How many more candidates than k Elasticsearch scores again from their vectors in a quantized index, as it does for bbq.
-    private const float RescoreOversample = 3;
 
     // The vector of a hit as the document stores it, which a threshold compares the query with.
     private double[] StoredVector(Hit<JsonObject> hit, VectorPropertyModel vectorProperty)

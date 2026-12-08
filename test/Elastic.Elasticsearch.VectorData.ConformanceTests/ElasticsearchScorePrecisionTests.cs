@@ -10,8 +10,8 @@ using Xunit;
 
 namespace Elastic.Elasticsearch.VectorData.ConformanceTests;
 
-// The Elasticsearch _score is a float: close to the query, a distance comes back as 0, and a quantized index scores
-// approximately. A score threshold compares the exact distance, and a quantized index ranks the nearest records.
+// The Elasticsearch _score is a float: close to the query, a distance comes back as 0. A score threshold compares the exact
+// distance.
 public class ElasticsearchScorePrecisionTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -42,39 +42,6 @@ public class ElasticsearchScorePrecisionTests(ElasticsearchFixture fixture) : IC
         Assert.Equal(["same"], atZero.Select(r => r.Record["Key"]));
         Assert.Equal(["same", "near"], above.Select(r => r.Record["Key"]));
         Assert.Equal(distance, above[1].Score!.Value, distance / 2);
-    }
-
-    // 200 vectors of 64 dimensions: a search on an int4 index finds the 10 nearest records C# finds. A flat index compares
-    // every vector, so only the quantization can miss one; an hnsw index finds approximate neighbors whatever the quantization.
-    [Theory]
-    [InlineData("int4_flat")]
-    public async Task A_quantized_index_finds_the_nearest_records(string indexKind)
-    {
-        var random = new Random(7);
-        float[] Unit()
-        {
-            var vector = Enumerable.Range(0, 64).Select(_ => (float)((random.NextDouble() * 2) - 1)).ToArray();
-            var length = Math.Sqrt(vector.Sum(x => x * x));
-            return vector.Select(x => (float)(x / length)).ToArray();
-        }
-
-        var vectors = Enumerable.Range(0, 200).Select(_ => Unit()).ToArray();
-        var query = Unit();
-        var name = fixture.TestStore.AdjustCollectionName($"precision_{indexKind}");
-        var collection = fixture.TestStore.DefaultVectorStore.GetDynamicCollection(name, Definition(DistanceFunction.CosineSimilarity, indexKind, 64));
-        await collection.EnsureCollectionDeletedAsync(Cancellation);
-        await collection.EnsureCollectionExistsAsync(Cancellation);
-        await collection.UpsertAsync(
-            vectors.Select((vector, i) => new Dictionary<string, object?> { ["Key"] = $"{i}", ["Vector"] = new ReadOnlyMemory<float>(vector) }).ToList(),
-            Cancellation);
-        await ElasticsearchTestStore.Instance.RefreshAsync(name);
-
-        var expected = vectors.Select((vector, i) => (Key: $"{i}", Cosine: vector.Zip(query, (a, b) => (double)a * b).Sum()))
-            .OrderByDescending(x => x.Cosine).Take(10).Select(x => x.Key).OrderBy(key => key, StringComparer.Ordinal);
-        var actual = (await collection.SearchAsync(new ReadOnlyMemory<float>(query), top: 10, cancellationToken: Cancellation).ToListAsync(Cancellation))
-            .Select(r => (string)r.Record["Key"]!).OrderBy(key => key, StringComparer.Ordinal);
-
-        Assert.Equal(expected, actual);
     }
 
     private static VectorStoreCollectionDefinition Definition(string distanceFunction, string indexKind, int dimensions) => new()

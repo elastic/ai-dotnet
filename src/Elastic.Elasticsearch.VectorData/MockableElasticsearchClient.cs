@@ -47,9 +47,6 @@ internal class MockableElasticsearchClient :
     private readonly bool _ownsClient;
     private int _referenceCount = 1;
 
-    // Whether the kNN search of the server takes rescore_vector: 0 before the read of the version, 1 if it does, 2 if not.
-    private int _takesRescoreVector;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="MockableElasticsearchClient"/> class.
     /// </summary>
@@ -294,49 +291,6 @@ internal class MockableElasticsearchClient :
 
         ThrowOnError(response);
     }
-
-    /// <summary>
-    ///     Gets a value indicating whether the kNN search of the server takes <c>rescore_vector</c>, which Elasticsearch 8.18
-    ///     brought: Elasticsearch 8.17 answers 400 for it. The client reads the version of the server once, from
-    ///     <c>GET /</c>; a client that cannot read it, such as one whose API key lacks the privilege <c>monitor</c>, does not
-    ///     send it.
-    /// </summary>
-    /// <param name="cancellationToken">
-    ///     The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None" />.
-    /// </param>
-    /// <returns>Whether the kNN search takes <c>rescore_vector</c>.</returns>
-    public virtual async Task<bool> TakesRescoreVectorAsync(CancellationToken cancellationToken = default)
-    {
-        if (Volatile.Read(ref _takesRescoreVector) is var known and not 0)
-        {
-            return known == 1;
-        }
-
-        string? version;
-        try
-        {
-            var response = await ElasticsearchClient
-                .InfoAsync(new InfoRequest { RequestConfiguration = CustomUserAgentRequestConfiguration }, cancellationToken)
-                .ConfigureAwait(false);
-            version = response.IsValidResponse ? response.Version?.Number : null;
-        }
-        catch (TransportException) when (!cancellationToken.IsCancellationRequested)
-        {
-            version = null;
-        }
-
-        var takes = TakesRescoreVector(version);
-        Volatile.Write(ref _takesRescoreVector, takes ? 1 : 2);
-        return takes;
-    }
-
-    /// <summary>
-    ///     Gets a value indicating whether a server of the version takes <c>rescore_vector</c>: 8.18 or later.
-    /// </summary>
-    /// <param name="version">The version number of the server, such as 8.19.0 or 9.0.0-SNAPSHOT.</param>
-    /// <returns>Whether the server takes <c>rescore_vector</c>.</returns>
-    internal static bool TakesRescoreVector(string? version)
-        => System.Version.TryParse(version?.Split('-')[0], out var parsed) && parsed >= new System.Version(8, 18);
 
     /// <summary>
     /// TODO: TBC
