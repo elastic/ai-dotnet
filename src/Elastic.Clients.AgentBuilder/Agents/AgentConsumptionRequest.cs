@@ -13,24 +13,24 @@ namespace Elastic.Clients.AgentBuilder.Agents;
 /// </summary>
 public record AgentConsumptionRequest
 {
-	[JsonPropertyName("size")]
-	public int? Size { get; init; }
+    [JsonPropertyName("size")]
+    public int? Size { get; init; }
 
-	[JsonPropertyName("sort_field")]
-	public string? SortField { get; init; }
+    [JsonPropertyName("sort_field")]
+    public string? SortField { get; init; }
 
-	[JsonPropertyName("sort_order")]
-	public string? SortOrder { get; init; }
+    [JsonPropertyName("sort_order")]
+    public string? SortOrder { get; init; }
 
-	[JsonPropertyName("search")]
-	public string? Search { get; init; }
+    [JsonPropertyName("search")]
+    public string? Search { get; init; }
 
-	[JsonPropertyName("has_warnings")]
-	public bool? HasWarnings { get; init; }
+    [JsonPropertyName("has_warnings")]
+    public bool? HasWarnings { get; init; }
 
-	[JsonPropertyName("usernames")]
-	public IReadOnlyList<string>? Usernames { get; init; }
+    [JsonPropertyName("usernames")]
+    public IReadOnlyList<string>? Usernames { get; init; }
 
-	[JsonPropertyName("search_after")]
-	public IReadOnlyList<JsonElement>? SearchAfter { get; init; }
+    [JsonPropertyName("search_after")]
+    public IReadOnlyList<JsonElement>? SearchAfter { get; init; }
 }

@@ -11,9 +11,9 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public record McpToolConfiguration
 {
-	[JsonPropertyName("connector_id")]
-	public required string ConnectorId { get; init; }
+    [JsonPropertyName("connector_id")]
+    public required string ConnectorId { get; init; }
 
-	[JsonPropertyName("tool_name")]
-	public required string ToolName { get; init; }
+    [JsonPropertyName("tool_name")]
+    public required string ToolName { get; init; }
 }

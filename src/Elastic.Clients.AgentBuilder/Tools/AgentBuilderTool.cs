@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Tools;
@@ -17,42 +18,42 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public class AgentBuilderTool : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string Id { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = default!;
 
-	[JsonPropertyName("type")]
-	public string Type { get; set; } = default!;
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = default!;
 
-	[JsonPropertyName("description")]
-	public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-	[JsonPropertyName("tags")]
-	public IReadOnlyList<string>? Tags { get; set; }
+    [JsonPropertyName("tags")]
+    public IReadOnlyList<string>? Tags { get; set; }
 
-	[JsonPropertyName("configuration")]
-	public JsonElement Configuration { get; set; }
+    [JsonPropertyName("configuration")]
+    public JsonElement Configuration { get; set; }
 
-	[JsonPropertyName("readonly")]
-	public bool Readonly { get; set; }
+    [JsonPropertyName("readonly")]
+    public bool Readonly { get; set; }
 
-	[JsonPropertyName("schema")]
-	public JsonElement? Schema { get; set; }
+    [JsonPropertyName("schema")]
+    public JsonElement? Schema { get; set; }
 
-	/// <summary> Deserialize configuration as an ES|QL tool. </summary>
-	public EsqlToolConfiguration? AsEsql() =>
-		Type == ToolType.Esql ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.EsqlToolConfiguration) : null;
+    /// <summary> Deserialize configuration as an ES|QL tool. </summary>
+    public EsqlToolConfiguration? AsEsql() =>
+        Type == ToolType.Esql ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.EsqlToolConfiguration) : null;
 
-	/// <summary> Deserialize configuration as an index search tool. </summary>
-	public IndexSearchToolConfiguration? AsIndexSearch() =>
-		Type == ToolType.IndexSearch ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.IndexSearchToolConfiguration) : null;
+    /// <summary> Deserialize configuration as an index search tool. </summary>
+    public IndexSearchToolConfiguration? AsIndexSearch() =>
+        Type == ToolType.IndexSearch ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.IndexSearchToolConfiguration) : null;
 
-	/// <summary> Deserialize configuration as an MCP tool. </summary>
-	public McpToolConfiguration? AsMcp() =>
-		Type == ToolType.Mcp ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.McpToolConfiguration) : null;
+    /// <summary> Deserialize configuration as an MCP tool. </summary>
+    public McpToolConfiguration? AsMcp() =>
+        Type == ToolType.Mcp ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.McpToolConfiguration) : null;
 
-	/// <summary> Deserialize configuration as a workflow tool. </summary>
-	public WorkflowToolConfiguration? AsWorkflow() =>
-		Type == ToolType.Workflow ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.WorkflowToolConfiguration) : null;
+    /// <summary> Deserialize configuration as a workflow tool. </summary>
+    public WorkflowToolConfiguration? AsWorkflow() =>
+        Type == ToolType.Workflow ? Configuration.Deserialize(AgentBuilderSerializationContext.Default.WorkflowToolConfiguration) : null;
 }
 
 /// <summary>
@@ -60,6 +61,6 @@ public class AgentBuilderTool : TransportResponse
 /// </summary>
 public class ListToolsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<AgentBuilderTool> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<AgentBuilderTool> Results { get; set; } = default!;
 }

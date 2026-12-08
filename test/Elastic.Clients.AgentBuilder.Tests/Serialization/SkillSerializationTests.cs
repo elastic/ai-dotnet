@@ -3,85 +3,88 @@
 // See the LICENSE file in the project root for more information
 
 using System.Text.Json;
+
 using Elastic.Clients.AgentBuilder.Skills;
+
 using FluentAssertions;
+
 using Xunit;
 
 namespace Elastic.Clients.AgentBuilder.Tests.Serialization;
 
 public class SkillSerializationTests
 {
-	private static readonly AgentBuilderSerializationContext Ctx = AgentBuilderSerializationContext.Default;
+    private static readonly AgentBuilderSerializationContext Ctx = AgentBuilderSerializationContext.Default;
 
-	[Fact]
-	public void CreateSkillRequest_SerializesCorrectly()
-	{
-		var request = new CreateSkillRequest
-		{
-			Id = "my-skill",
-			Name = "Research Skill",
-			Description = "Helps with research tasks",
-			Content = "## Instructions\nUse the search tool to find relevant documents.",
-			ToolIds = ["search-tool", "esql-tool"],
-			ReferencedContent =
-			[
-				new SkillReferencedContent { Id = "ref-1", Title = "Guide", Type = "document" }
-			]
-		};
+    [Fact]
+    public void CreateSkillRequest_SerializesCorrectly()
+    {
+        var request = new CreateSkillRequest
+        {
+            Id = "my-skill",
+            Name = "Research Skill",
+            Description = "Helps with research tasks",
+            Content = "## Instructions\nUse the search tool to find relevant documents.",
+            ToolIds = ["search-tool", "esql-tool"],
+            ReferencedContent =
+            [
+                new SkillReferencedContent { Id = "ref-1", Title = "Guide", Type = "document" }
+            ]
+        };
 
-		var json = JsonSerializer.Serialize(request, Ctx.CreateSkillRequest);
-		var doc = JsonDocument.Parse(json);
-		var root = doc.RootElement;
+        var json = JsonSerializer.Serialize(request, Ctx.CreateSkillRequest);
+        var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
 
-		root.GetProperty("id").GetString().Should().Be("my-skill");
-		root.GetProperty("name").GetString().Should().Be("Research Skill");
-		root.GetProperty("description").GetString().Should().Be("Helps with research tasks");
-		root.GetProperty("content").GetString().Should().Contain("## Instructions");
-		root.GetProperty("tool_ids").GetArrayLength().Should().Be(2);
-		root.GetProperty("referenced_content")[0].GetProperty("id").GetString().Should().Be("ref-1");
-	}
+        root.GetProperty("id").GetString().Should().Be("my-skill");
+        root.GetProperty("name").GetString().Should().Be("Research Skill");
+        root.GetProperty("description").GetString().Should().Be("Helps with research tasks");
+        root.GetProperty("content").GetString().Should().Contain("## Instructions");
+        root.GetProperty("tool_ids").GetArrayLength().Should().Be(2);
+        root.GetProperty("referenced_content")[0].GetProperty("id").GetString().Should().Be("ref-1");
+    }
 
-	[Fact]
-	public void CreateSkillRequest_OmitsNullProperties()
-	{
-		var request = new CreateSkillRequest
-		{
-			Id = "minimal-skill",
-			Name = "Minimal"
-		};
+    [Fact]
+    public void CreateSkillRequest_OmitsNullProperties()
+    {
+        var request = new CreateSkillRequest
+        {
+            Id = "minimal-skill",
+            Name = "Minimal"
+        };
 
-		var json = JsonSerializer.Serialize(request, Ctx.CreateSkillRequest);
-		var doc = JsonDocument.Parse(json);
-		var root = doc.RootElement;
+        var json = JsonSerializer.Serialize(request, Ctx.CreateSkillRequest);
+        var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
 
-		root.GetProperty("id").GetString().Should().Be("minimal-skill");
-		root.TryGetProperty("description", out _).Should().BeFalse();
-		root.TryGetProperty("content", out _).Should().BeFalse();
-		root.TryGetProperty("tool_ids", out _).Should().BeFalse();
-	}
+        root.GetProperty("id").GetString().Should().Be("minimal-skill");
+        root.TryGetProperty("description", out _).Should().BeFalse();
+        root.TryGetProperty("content", out _).Should().BeFalse();
+        root.TryGetProperty("tool_ids", out _).Should().BeFalse();
+    }
 
-	[Fact]
-	public void UpdateSkillRequest_SerializesCorrectly()
-	{
-		var request = new UpdateSkillRequest
-		{
-			Name = "Updated Skill",
-			Content = "Updated instructions"
-		};
+    [Fact]
+    public void UpdateSkillRequest_SerializesCorrectly()
+    {
+        var request = new UpdateSkillRequest
+        {
+            Name = "Updated Skill",
+            Content = "Updated instructions"
+        };
 
-		var json = JsonSerializer.Serialize(request, Ctx.UpdateSkillRequest);
-		var doc = JsonDocument.Parse(json);
-		var root = doc.RootElement;
+        var json = JsonSerializer.Serialize(request, Ctx.UpdateSkillRequest);
+        var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
 
-		root.GetProperty("name").GetString().Should().Be("Updated Skill");
-		root.GetProperty("content").GetString().Should().Be("Updated instructions");
-		root.TryGetProperty("description", out _).Should().BeFalse();
-	}
+        root.GetProperty("name").GetString().Should().Be("Updated Skill");
+        root.GetProperty("content").GetString().Should().Be("Updated instructions");
+        root.TryGetProperty("description", out _).Should().BeFalse();
+    }
 
-	[Fact]
-	public void AgentBuilderSkill_DeserializesFromApi()
-	{
-		var json = """
+    [Fact]
+    public void AgentBuilderSkill_DeserializesFromApi()
+    {
+        var json = """
 		{
 			"id": "research-skill",
 			"name": "Research Assistant",
@@ -95,23 +98,23 @@ public class SkillSerializationTests
 		}
 		""";
 
-		var skill = JsonSerializer.Deserialize(json, Ctx.AgentBuilderSkill);
+        var skill = JsonSerializer.Deserialize(json, Ctx.AgentBuilderSkill);
 
-		skill.Should().NotBeNull();
-		skill!.Id.Should().Be("research-skill");
-		skill.Name.Should().Be("Research Assistant");
-		skill.Description.Should().Be("Helps with research");
-		skill.Content.Should().Contain("search tool");
-		skill.ToolIds.Should().ContainSingle().Which.Should().Be("search-tool");
-		skill.ReferencedContent.Should().ContainSingle();
-		skill.ReferencedContent![0].Id.Should().Be("ref-1");
-		skill.Readonly.Should().BeFalse();
-	}
+        skill.Should().NotBeNull();
+        skill!.Id.Should().Be("research-skill");
+        skill.Name.Should().Be("Research Assistant");
+        skill.Description.Should().Be("Helps with research");
+        skill.Content.Should().Contain("search tool");
+        skill.ToolIds.Should().ContainSingle().Which.Should().Be("search-tool");
+        skill.ReferencedContent.Should().ContainSingle();
+        skill.ReferencedContent![0].Id.Should().Be("ref-1");
+        skill.Readonly.Should().BeFalse();
+    }
 
-	[Fact]
-	public void ListSkillsResponse_DeserializesFromApi()
-	{
-		var json = """
+    [Fact]
+    public void ListSkillsResponse_DeserializesFromApi()
+    {
+        var json = """
 		{
 			"results": [
 				{
@@ -132,11 +135,11 @@ public class SkillSerializationTests
 		}
 		""";
 
-		var response = JsonSerializer.Deserialize(json, Ctx.ListSkillsResponse);
+        var response = JsonSerializer.Deserialize(json, Ctx.ListSkillsResponse);
 
-		response.Should().NotBeNull();
-		response!.Results.Should().HaveCount(2);
-		response.Results[0].Readonly.Should().BeTrue();
-		response.Results[1].ToolIds.Should().ContainSingle().Which.Should().Be("my-tool");
-	}
+        response.Should().NotBeNull();
+        response!.Results.Should().HaveCount(2);
+        response.Results[0].Readonly.Should().BeTrue();
+        response.Results[1].ToolIds.Should().ContainSingle().Which.Should().Be("my-tool");
+    }
 }

@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Conversations;
@@ -14,17 +15,17 @@ namespace Elastic.Clients.AgentBuilder.Conversations;
 /// </summary>
 public class Conversation : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string ConversationId { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string ConversationId { get; set; } = default!;
 
-	[JsonPropertyName("title")]
-	public string? Title { get; set; }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
 
-	[JsonPropertyName("agent_id")]
-	public string? AgentId { get; set; }
+    [JsonPropertyName("agent_id")]
+    public string? AgentId { get; set; }
 
-	[JsonPropertyName("rounds")]
-	public IReadOnlyList<JsonElement>? Rounds { get; set; }
+    [JsonPropertyName("rounds")]
+    public IReadOnlyList<JsonElement>? Rounds { get; set; }
 }
 
 /// <summary>
@@ -32,6 +33,6 @@ public class Conversation : TransportResponse
 /// </summary>
 public class ListConversationsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<Conversation> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<Conversation> Results { get; set; } = default!;
 }

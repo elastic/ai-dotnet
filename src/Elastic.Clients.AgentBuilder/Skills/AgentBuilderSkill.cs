@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Skills;
@@ -13,26 +14,26 @@ namespace Elastic.Clients.AgentBuilder.Skills;
 /// </summary>
 public class AgentBuilderSkill : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string Id { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = default!;
 
-	[JsonPropertyName("name")]
-	public string Name { get; set; } = default!;
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = default!;
 
-	[JsonPropertyName("description")]
-	public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-	[JsonPropertyName("content")]
-	public string? Content { get; set; }
+    [JsonPropertyName("content")]
+    public string? Content { get; set; }
 
-	[JsonPropertyName("tool_ids")]
-	public IReadOnlyList<string>? ToolIds { get; set; }
+    [JsonPropertyName("tool_ids")]
+    public IReadOnlyList<string>? ToolIds { get; set; }
 
-	[JsonPropertyName("referenced_content")]
-	public IReadOnlyList<SkillReferencedContent>? ReferencedContent { get; set; }
+    [JsonPropertyName("referenced_content")]
+    public IReadOnlyList<SkillReferencedContent>? ReferencedContent { get; set; }
 
-	[JsonPropertyName("readonly")]
-	public bool Readonly { get; set; }
+    [JsonPropertyName("readonly")]
+    public bool Readonly { get; set; }
 }
 
 /// <summary>
@@ -40,14 +41,14 @@ public class AgentBuilderSkill : TransportResponse
 /// </summary>
 public record SkillReferencedContent
 {
-	[JsonPropertyName("id")]
-	public string? Id { get; init; }
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
 
-	[JsonPropertyName("title")]
-	public string? Title { get; init; }
+    [JsonPropertyName("title")]
+    public string? Title { get; init; }
 
-	[JsonPropertyName("type")]
-	public string? Type { get; init; }
+    [JsonPropertyName("type")]
+    public string? Type { get; init; }
 }
 
 /// <summary>
@@ -55,6 +56,6 @@ public record SkillReferencedContent
 /// </summary>
 public class ListSkillsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<AgentBuilderSkill> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<AgentBuilderSkill> Results { get; set; } = default!;
 }

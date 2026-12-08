@@ -11,20 +11,20 @@ namespace Elastic.Clients.AgentBuilder.Conversations;
 /// </summary>
 public record CreateAttachmentRequest
 {
-	[JsonPropertyName("id")]
-	public string? Id { get; init; }
+    [JsonPropertyName("id")]
+    public string? Id { get; init; }
 
-	[JsonPropertyName("type")]
-	public string? Type { get; init; }
+    [JsonPropertyName("type")]
+    public string? Type { get; init; }
 
-	[JsonPropertyName("description")]
-	public string? Description { get; init; }
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
 
-	[JsonPropertyName("origin")]
-	public string? Origin { get; init; }
+    [JsonPropertyName("origin")]
+    public string? Origin { get; init; }
 
-	[JsonPropertyName("hidden")]
-	public bool? Hidden { get; init; }
+    [JsonPropertyName("hidden")]
+    public bool? Hidden { get; init; }
 }
 
 /// <summary>
@@ -32,8 +32,8 @@ public record CreateAttachmentRequest
 /// </summary>
 public record UpdateAttachmentRequest
 {
-	[JsonPropertyName("description")]
-	public string? Description { get; init; }
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
 }
 
 /// <summary>
@@ -41,6 +41,6 @@ public record UpdateAttachmentRequest
 /// </summary>
 public record UpdateAttachmentOriginRequest
 {
-	[JsonPropertyName("origin")]
-	public required string Origin { get; init; }
+    [JsonPropertyName("origin")]
+    public required string Origin { get; init; }
 }

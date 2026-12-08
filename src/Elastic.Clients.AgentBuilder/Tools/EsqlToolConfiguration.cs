@@ -12,11 +12,11 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public record EsqlToolConfiguration
 {
-	[JsonPropertyName("query")]
-	public required string Query { get; init; }
+    [JsonPropertyName("query")]
+    public required string Query { get; init; }
 
-	[JsonPropertyName("params")]
-	public Dictionary<string, EsqlToolParam>? Params { get; init; }
+    [JsonPropertyName("params")]
+    public Dictionary<string, EsqlToolParam>? Params { get; init; }
 }
 
 /// <summary>
@@ -24,15 +24,15 @@ public record EsqlToolConfiguration
 /// </summary>
 public record EsqlToolParam
 {
-	[JsonPropertyName("type")]
-	public required string Type { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
 
-	[JsonPropertyName("description")]
-	public required string Description { get; init; }
+    [JsonPropertyName("description")]
+    public required string Description { get; init; }
 
-	[JsonPropertyName("optional")]
-	public bool? Optional { get; init; }
+    [JsonPropertyName("optional")]
+    public bool? Optional { get; init; }
 
-	[JsonPropertyName("defaultValue")]
-	public object? DefaultValue { get; init; }
+    [JsonPropertyName("defaultValue")]
+    public object? DefaultValue { get; init; }
 }

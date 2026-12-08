@@ -11,12 +11,12 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public record IndexSearchToolConfiguration
 {
-	[JsonPropertyName("index_pattern")]
-	public required string IndexPattern { get; init; }
+    [JsonPropertyName("index_pattern")]
+    public required string IndexPattern { get; init; }
 
-	[JsonPropertyName("row_limit")]
-	public int? RowLimit { get; init; }
+    [JsonPropertyName("row_limit")]
+    public int? RowLimit { get; init; }
 
-	[JsonPropertyName("custom_instructions")]
-	public string? CustomInstructions { get; init; }
+    [JsonPropertyName("custom_instructions")]
+    public string? CustomInstructions { get; init; }
 }

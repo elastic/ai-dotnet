@@ -13,9 +13,9 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public record WorkflowToolConfiguration
 {
-	[JsonPropertyName("workflow_id")]
-	public required string WorkflowId { get; init; }
+    [JsonPropertyName("workflow_id")]
+    public required string WorkflowId { get; init; }
 
-	[JsonPropertyName("parameters")]
-	public Dictionary<string, JsonElement>? Parameters { get; init; }
+    [JsonPropertyName("parameters")]
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
 }

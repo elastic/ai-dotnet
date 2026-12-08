@@ -7,12 +7,12 @@ namespace Elastic.Clients.AgentBuilder;
 /// <summary> Controls how bootstrapping of Agent Builder resources is handled. </summary>
 public enum BootstrapMethod
 {
-	/// <summary> No bootstrap should occur. </summary>
-	None,
+    /// <summary> No bootstrap should occur. </summary>
+    None,
 
-	/// <summary> Bootstrap silently, ignoring any failures. </summary>
-	Silent,
+    /// <summary> Bootstrap silently, ignoring any failures. </summary>
+    Silent,
 
-	/// <summary> Bootstrap and throw exceptions on failure. </summary>
-	Failure
+    /// <summary> Bootstrap and throw exceptions on failure. </summary>
+    Failure
 }

@@ -13,12 +13,12 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public record ExecuteToolRequest
 {
-	[JsonPropertyName("tool_id")]
-	public required string ToolId { get; init; }
+    [JsonPropertyName("tool_id")]
+    public required string ToolId { get; init; }
 
-	[JsonPropertyName("tool_params")]
-	public Dictionary<string, JsonElement>? ToolParams { get; init; }
+    [JsonPropertyName("tool_params")]
+    public Dictionary<string, JsonElement>? ToolParams { get; init; }
 
-	[JsonPropertyName("connector_id")]
-	public string? ConnectorId { get; init; }
+    [JsonPropertyName("connector_id")]
+    public string? ConnectorId { get; init; }
 }

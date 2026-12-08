@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Conversations;
@@ -14,29 +15,29 @@ namespace Elastic.Clients.AgentBuilder.Conversations;
 /// </summary>
 public class Attachment : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string Id { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = default!;
 
-	[JsonPropertyName("type")]
-	public string? Type { get; set; }
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
 
-	[JsonPropertyName("description")]
-	public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-	[JsonPropertyName("origin")]
-	public string? Origin { get; set; }
+    [JsonPropertyName("origin")]
+    public string? Origin { get; set; }
 
-	[JsonPropertyName("hidden")]
-	public bool? Hidden { get; set; }
+    [JsonPropertyName("hidden")]
+    public bool? Hidden { get; set; }
 
-	[JsonPropertyName("deleted")]
-	public bool? Deleted { get; set; }
+    [JsonPropertyName("deleted")]
+    public bool? Deleted { get; set; }
 
-	[JsonPropertyName("version")]
-	public int? Version { get; set; }
+    [JsonPropertyName("version")]
+    public int? Version { get; set; }
 
-	[JsonPropertyName("data")]
-	public JsonElement? Data { get; set; }
+    [JsonPropertyName("data")]
+    public JsonElement? Data { get; set; }
 }
 
 /// <summary>
@@ -44,6 +45,6 @@ public class Attachment : TransportResponse
 /// </summary>
 public class ListAttachmentsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<Attachment> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<Attachment> Results { get; set; } = default!;
 }

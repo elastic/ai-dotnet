@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Agents;
@@ -13,32 +14,32 @@ namespace Elastic.Clients.AgentBuilder.Agents;
 /// </summary>
 public class AgentBuilderAgent : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string Id { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = default!;
 
-	[JsonPropertyName("type")]
-	public string? Type { get; set; }
+    [JsonPropertyName("type")]
+    public string? Type { get; set; }
 
-	[JsonPropertyName("name")]
-	public string Name { get; set; } = default!;
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = default!;
 
-	[JsonPropertyName("description")]
-	public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-	[JsonPropertyName("labels")]
-	public IReadOnlyList<string>? Labels { get; set; }
+    [JsonPropertyName("labels")]
+    public IReadOnlyList<string>? Labels { get; set; }
 
-	[JsonPropertyName("avatar_color")]
-	public string? AvatarColor { get; set; }
+    [JsonPropertyName("avatar_color")]
+    public string? AvatarColor { get; set; }
 
-	[JsonPropertyName("avatar_symbol")]
-	public string? AvatarSymbol { get; set; }
+    [JsonPropertyName("avatar_symbol")]
+    public string? AvatarSymbol { get; set; }
 
-	[JsonPropertyName("configuration")]
-	public AgentConfiguration? Configuration { get; set; }
+    [JsonPropertyName("configuration")]
+    public AgentConfiguration? Configuration { get; set; }
 
-	[JsonPropertyName("readonly")]
-	public bool Readonly { get; set; }
+    [JsonPropertyName("readonly")]
+    public bool Readonly { get; set; }
 }
 
 /// <summary>
@@ -46,11 +47,11 @@ public class AgentBuilderAgent : TransportResponse
 /// </summary>
 public record AgentConfiguration
 {
-	[JsonPropertyName("instructions")]
-	public string? Instructions { get; init; }
+    [JsonPropertyName("instructions")]
+    public string? Instructions { get; init; }
 
-	[JsonPropertyName("tools")]
-	public IReadOnlyList<AgentToolGroup>? Tools { get; init; }
+    [JsonPropertyName("tools")]
+    public IReadOnlyList<AgentToolGroup>? Tools { get; init; }
 }
 
 /// <summary>
@@ -58,8 +59,8 @@ public record AgentConfiguration
 /// </summary>
 public record AgentToolGroup
 {
-	[JsonPropertyName("tool_ids")]
-	public required IReadOnlyList<string> ToolIds { get; init; }
+    [JsonPropertyName("tool_ids")]
+    public required IReadOnlyList<string> ToolIds { get; init; }
 }
 
 /// <summary>
@@ -67,6 +68,6 @@ public record AgentToolGroup
 /// </summary>
 public class ListAgentsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<AgentBuilderAgent> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<AgentBuilderAgent> Results { get; set; } = default!;
 }

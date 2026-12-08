@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Conversations;
@@ -14,23 +15,23 @@ namespace Elastic.Clients.AgentBuilder.Conversations;
 /// </summary>
 public class ConverseResponse : TransportResponse
 {
-	[JsonPropertyName("conversation_id")]
-	public string ConversationId { get; set; } = default!;
+    [JsonPropertyName("conversation_id")]
+    public string ConversationId { get; set; } = default!;
 
-	[JsonPropertyName("round_id")]
-	public string? RoundId { get; set; }
+    [JsonPropertyName("round_id")]
+    public string? RoundId { get; set; }
 
-	[JsonPropertyName("status")]
-	public string? Status { get; set; }
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
 
-	[JsonPropertyName("steps")]
-	public IReadOnlyList<ConverseStep>? Steps { get; set; }
+    [JsonPropertyName("steps")]
+    public IReadOnlyList<ConverseStep>? Steps { get; set; }
 
-	[JsonPropertyName("model_usage")]
-	public ModelUsage? ModelUsage { get; set; }
+    [JsonPropertyName("model_usage")]
+    public ModelUsage? ModelUsage { get; set; }
 
-	[JsonPropertyName("response")]
-	public ConverseMessage? Response { get; set; }
+    [JsonPropertyName("response")]
+    public ConverseMessage? Response { get; set; }
 }
 
 /// <summary>
@@ -38,20 +39,20 @@ public class ConverseResponse : TransportResponse
 /// </summary>
 public record ConverseStep
 {
-	[JsonPropertyName("type")]
-	public required string Type { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
 
-	[JsonPropertyName("reasoning")]
-	public string? Reasoning { get; init; }
+    [JsonPropertyName("reasoning")]
+    public string? Reasoning { get; init; }
 
-	[JsonPropertyName("tool_id")]
-	public string? ToolId { get; init; }
+    [JsonPropertyName("tool_id")]
+    public string? ToolId { get; init; }
 
-	[JsonPropertyName("params")]
-	public JsonElement? Params { get; init; }
+    [JsonPropertyName("params")]
+    public JsonElement? Params { get; init; }
 
-	[JsonPropertyName("results")]
-	public IReadOnlyList<JsonElement>? Results { get; init; }
+    [JsonPropertyName("results")]
+    public IReadOnlyList<JsonElement>? Results { get; init; }
 }
 
 /// <summary>
@@ -59,8 +60,8 @@ public record ConverseStep
 /// </summary>
 public record ConverseMessage
 {
-	[JsonPropertyName("message")]
-	public required string Message { get; init; }
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
 }
 
 /// <summary>
@@ -68,9 +69,9 @@ public record ConverseMessage
 /// </summary>
 public record ModelUsage
 {
-	[JsonPropertyName("input_tokens")]
-	public int InputTokens { get; init; }
+    [JsonPropertyName("input_tokens")]
+    public int InputTokens { get; init; }
 
-	[JsonPropertyName("output_tokens")]
-	public int OutputTokens { get; init; }
+    [JsonPropertyName("output_tokens")]
+    public int OutputTokens { get; init; }
 }

@@ -12,21 +12,21 @@ namespace Elastic.Clients.AgentBuilder.Skills;
 /// </summary>
 public record CreateSkillRequest
 {
-	[JsonPropertyName("id")]
-	public required string Id { get; init; }
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
 
-	[JsonPropertyName("name")]
-	public required string Name { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
 
-	[JsonPropertyName("description")]
-	public string? Description { get; init; }
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
 
-	[JsonPropertyName("content")]
-	public string? Content { get; init; }
+    [JsonPropertyName("content")]
+    public string? Content { get; init; }
 
-	[JsonPropertyName("tool_ids")]
-	public IReadOnlyList<string>? ToolIds { get; init; }
+    [JsonPropertyName("tool_ids")]
+    public IReadOnlyList<string>? ToolIds { get; init; }
 
-	[JsonPropertyName("referenced_content")]
-	public IReadOnlyList<SkillReferencedContent>? ReferencedContent { get; init; }
+    [JsonPropertyName("referenced_content")]
+    public IReadOnlyList<SkillReferencedContent>? ReferencedContent { get; init; }
 }

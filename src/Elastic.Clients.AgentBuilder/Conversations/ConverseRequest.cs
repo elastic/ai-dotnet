@@ -11,15 +11,15 @@ namespace Elastic.Clients.AgentBuilder.Conversations;
 /// </summary>
 public record ConverseRequest
 {
-	[JsonPropertyName("input")]
-	public required string Input { get; init; }
+    [JsonPropertyName("input")]
+    public required string Input { get; init; }
 
-	[JsonPropertyName("agent_id")]
-	public string? AgentId { get; init; }
+    [JsonPropertyName("agent_id")]
+    public string? AgentId { get; init; }
 
-	[JsonPropertyName("conversation_id")]
-	public string? ConversationId { get; init; }
+    [JsonPropertyName("conversation_id")]
+    public string? ConversationId { get; init; }
 
-	[JsonPropertyName("connector_id")]
-	public string? ConnectorId { get; init; }
+    [JsonPropertyName("connector_id")]
+    public string? ConnectorId { get; init; }
 }

@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Tools;
@@ -14,8 +15,8 @@ namespace Elastic.Clients.AgentBuilder.Tools;
 /// </summary>
 public class ExecuteToolResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<ToolResult> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<ToolResult> Results { get; set; } = default!;
 }
 
 /// <summary>
@@ -24,19 +25,19 @@ public class ExecuteToolResponse : TransportResponse
 /// </summary>
 public record ToolResult
 {
-	[JsonPropertyName("type")]
-	public required string Type { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
 
-	[JsonPropertyName("data")]
-	public JsonElement Data { get; init; }
+    [JsonPropertyName("data")]
+    public JsonElement Data { get; init; }
 
-	/// <summary> Deserialize as tabular data when <see cref="Type"/> is <c>"tabular_data"</c>. </summary>
-	public TabularData? AsTabularData() =>
-		Type == "tabular_data" ? Data.Deserialize(AgentBuilderSerializationContext.Default.TabularData) : null;
+    /// <summary> Deserialize as tabular data when <see cref="Type"/> is <c>"tabular_data"</c>. </summary>
+    public TabularData? AsTabularData() =>
+        Type == "tabular_data" ? Data.Deserialize(AgentBuilderSerializationContext.Default.TabularData) : null;
 
-	/// <summary> Deserialize as a query result when <see cref="Type"/> is <c>"query"</c>. </summary>
-	public QueryResult? AsQuery() =>
-		Type == "query" ? Data.Deserialize(AgentBuilderSerializationContext.Default.QueryResult) : null;
+    /// <summary> Deserialize as a query result when <see cref="Type"/> is <c>"query"</c>. </summary>
+    public QueryResult? AsQuery() =>
+        Type == "query" ? Data.Deserialize(AgentBuilderSerializationContext.Default.QueryResult) : null;
 }
 
 /// <summary>
@@ -44,8 +45,8 @@ public record ToolResult
 /// </summary>
 public record QueryResult
 {
-	[JsonPropertyName("esql")]
-	public string? Esql { get; init; }
+    [JsonPropertyName("esql")]
+    public string? Esql { get; init; }
 }
 
 /// <summary>
@@ -54,20 +55,20 @@ public record QueryResult
 /// </summary>
 public record TabularData
 {
-	[JsonPropertyName("source")]
-	public string? Source { get; init; }
+    [JsonPropertyName("source")]
+    public string? Source { get; init; }
 
-	[JsonPropertyName("query")]
-	public string? Query { get; init; }
+    [JsonPropertyName("query")]
+    public string? Query { get; init; }
 
-	[JsonPropertyName("columns")]
-	public required IReadOnlyList<TabularColumn> Columns { get; init; }
+    [JsonPropertyName("columns")]
+    public required IReadOnlyList<TabularColumn> Columns { get; init; }
 
-	[JsonPropertyName("values")]
-	public required IReadOnlyList<IReadOnlyList<JsonElement>> Values { get; init; }
+    [JsonPropertyName("values")]
+    public required IReadOnlyList<IReadOnlyList<JsonElement>> Values { get; init; }
 
-	/// <summary> Returns a <see cref="TabularRow"/> accessor for the specified row index. </summary>
-	public TabularRow Row(int index) => new(Values[index], Columns);
+    /// <summary> Returns a <see cref="TabularRow"/> accessor for the specified row index. </summary>
+    public TabularRow Row(int index) => new(Values[index], Columns);
 }
 
 /// <summary>
@@ -75,11 +76,11 @@ public record TabularData
 /// </summary>
 public record TabularColumn
 {
-	[JsonPropertyName("name")]
-	public required string Name { get; init; }
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
 
-	[JsonPropertyName("type")]
-	public required string Type { get; init; }
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
 }
 
 /// <summary>
@@ -87,43 +88,45 @@ public record TabularColumn
 /// </summary>
 public readonly struct TabularRow
 {
-	private readonly IReadOnlyList<JsonElement> _values;
-	private readonly IReadOnlyList<TabularColumn> _columns;
+    private readonly IReadOnlyList<JsonElement> _values;
+    private readonly IReadOnlyList<TabularColumn> _columns;
 
-	internal TabularRow(IReadOnlyList<JsonElement> values, IReadOnlyList<TabularColumn> columns)
-	{
-		_values = values;
-		_columns = columns;
-	}
+    internal TabularRow(IReadOnlyList<JsonElement> values, IReadOnlyList<TabularColumn> columns)
+    {
+        _values = values;
+        _columns = columns;
+    }
 
-	/// <summary> Access a cell by column index. </summary>
-	public JsonElement this[int index] => _values[index];
+    /// <summary> Access a cell by column index. </summary>
+    public JsonElement this[int index] => _values[index];
 
-	/// <summary> Access a cell by column name. </summary>
-	public JsonElement this[string columnName] => _values[IndexOf(columnName)];
+    /// <summary> Access a cell by column name. </summary>
+    public JsonElement this[string columnName] => _values[IndexOf(columnName)];
 
-	/// <summary> Get the string value of a cell by column name. </summary>
-	public string? GetString(string columnName) => this[columnName].GetString();
+    /// <summary> Get the string value of a cell by column name. </summary>
+    public string? GetString(string columnName) => this[columnName].GetString();
 
-	/// <summary> Get the int value of a cell by column name. </summary>
-	public int GetInt32(string columnName) => this[columnName].GetInt32();
+    /// <summary> Get the int value of a cell by column name. </summary>
+    public int GetInt32(string columnName) => this[columnName].GetInt32();
 
-	/// <summary> Get the long value of a cell by column name. </summary>
-	public long GetInt64(string columnName) => this[columnName].GetInt64();
+    /// <summary> Get the long value of a cell by column name. </summary>
+    public long GetInt64(string columnName) => this[columnName].GetInt64();
 
-	/// <summary> Get the double value of a cell by column name. </summary>
-	public double GetDouble(string columnName) => this[columnName].GetDouble();
+    /// <summary> Get the double value of a cell by column name. </summary>
+    public double GetDouble(string columnName) => this[columnName].GetDouble();
 
-	/// <summary> Get the boolean value of a cell by column name. </summary>
-	public bool GetBoolean(string columnName) => this[columnName].GetBoolean();
+    /// <summary> Get the boolean value of a cell by column name. </summary>
+    public bool GetBoolean(string columnName) => this[columnName].GetBoolean();
 
-	private int IndexOf(string columnName)
-	{
-		for (var i = 0; i < _columns.Count; i++)
-		{
-			if (_columns[i].Name == columnName)
-				return i;
-		}
-		throw new KeyNotFoundException($"Column '{columnName}' not found.");
-	}
+    private int IndexOf(string columnName)
+    {
+        for (var i = 0; i < _columns.Count; i++)
+        {
+            if (_columns[i].Name == columnName)
+            {
+                return i;
+            }
+        }
+        throw new KeyNotFoundException($"Column '{columnName}' not found.");
+    }
 }

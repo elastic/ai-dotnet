@@ -4,6 +4,7 @@
 
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+
 using Elastic.Transport;
 
 namespace Elastic.Clients.AgentBuilder.Plugins;
@@ -13,20 +14,20 @@ namespace Elastic.Clients.AgentBuilder.Plugins;
 /// </summary>
 public class AgentBuilderPlugin : TransportResponse
 {
-	[JsonPropertyName("id")]
-	public string Id { get; set; } = default!;
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = default!;
 
-	[JsonPropertyName("name")]
-	public string? Name { get; set; }
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
 
-	[JsonPropertyName("description")]
-	public string? Description { get; set; }
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
 
-	[JsonPropertyName("url")]
-	public string? Url { get; set; }
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
 
-	[JsonPropertyName("managed_assets")]
-	public PluginManagedAssets? ManagedAssets { get; set; }
+    [JsonPropertyName("managed_assets")]
+    public PluginManagedAssets? ManagedAssets { get; set; }
 }
 
 /// <summary>
@@ -34,11 +35,11 @@ public class AgentBuilderPlugin : TransportResponse
 /// </summary>
 public record PluginManagedAssets
 {
-	[JsonPropertyName("skills")]
-	public IReadOnlyList<string>? Skills { get; init; }
+    [JsonPropertyName("skills")]
+    public IReadOnlyList<string>? Skills { get; init; }
 
-	[JsonPropertyName("tools")]
-	public IReadOnlyList<string>? Tools { get; init; }
+    [JsonPropertyName("tools")]
+    public IReadOnlyList<string>? Tools { get; init; }
 }
 
 /// <summary>
@@ -46,6 +47,6 @@ public record PluginManagedAssets
 /// </summary>
 public class ListPluginsResponse : TransportResponse
 {
-	[JsonPropertyName("results")]
-	public IReadOnlyList<AgentBuilderPlugin> Results { get; set; } = default!;
+    [JsonPropertyName("results")]
+    public IReadOnlyList<AgentBuilderPlugin> Results { get; set; } = default!;
 }

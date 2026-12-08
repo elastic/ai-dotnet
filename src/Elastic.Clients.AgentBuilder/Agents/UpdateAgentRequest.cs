@@ -12,21 +12,21 @@ namespace Elastic.Clients.AgentBuilder.Agents;
 /// </summary>
 public record UpdateAgentRequest
 {
-	[JsonPropertyName("name")]
-	public string? Name { get; init; }
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
 
-	[JsonPropertyName("description")]
-	public string? Description { get; init; }
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
 
-	[JsonPropertyName("labels")]
-	public IReadOnlyList<string>? Labels { get; init; }
+    [JsonPropertyName("labels")]
+    public IReadOnlyList<string>? Labels { get; init; }
 
-	[JsonPropertyName("avatar_color")]
-	public string? AvatarColor { get; init; }
+    [JsonPropertyName("avatar_color")]
+    public string? AvatarColor { get; init; }
 
-	[JsonPropertyName("avatar_symbol")]
-	public string? AvatarSymbol { get; init; }
+    [JsonPropertyName("avatar_symbol")]
+    public string? AvatarSymbol { get; init; }
 
-	[JsonPropertyName("configuration")]
-	public AgentConfiguration? Configuration { get; init; }
+    [JsonPropertyName("configuration")]
+    public AgentConfiguration? Configuration { get; init; }
 }

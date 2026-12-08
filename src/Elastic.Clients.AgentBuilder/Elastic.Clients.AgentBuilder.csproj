@@ -4,10 +4,23 @@
     <TargetFrameworks>netstandard2.0;netstandard2.1;net8.0;net10.0</TargetFrameworks>
     <Description>A .NET client for the Elastic Agent Builder Kibana API — manage tools, agents, and conversations</Description>
     <PackageTags>elastic, kibana, agent-builder, ai</PackageTags>
+    <Title>Elastic Agent Builder client</Title>
+    <AssemblyTitle>$(Title)</AssemblyTitle>
+    <PackageIcon>logo.png</PackageIcon>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/elastic/ai-dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/elastic/ai-dotnet</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <RepositoryType>Git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <IsPackable>True</IsPackable>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- Moved from elastic-ingest-dotnet unchanged: the CA rules below would change its public API or behaviour -->
+    <NoWarn>$(NoWarn);CS1591;CA1032;CA1056;CA1062;CA1815;CA1822;CA1859;CA2000;IDE0130</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">
@@ -20,6 +33,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="..\..\Assets\logo.png" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <None Include="README.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MinVer" PrivateAssets="all" />
     <PackageReference Include="Elastic.Transport" />
     <PackageReference Include="System.Net.ServerSentEvents" />
   </ItemGroup>

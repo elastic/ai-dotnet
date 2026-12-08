@@ -11,9 +11,9 @@ namespace Elastic.Clients.AgentBuilder.Plugins;
 /// </summary>
 public record InstallPluginRequest
 {
-	[JsonPropertyName("url")]
-	public required string Url { get; init; }
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
 
-	[JsonPropertyName("plugin_name")]
-	public string? PluginName { get; init; }
+    [JsonPropertyName("plugin_name")]
+    public string? PluginName { get; init; }
 }
