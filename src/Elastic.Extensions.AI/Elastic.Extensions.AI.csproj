@@ -4,8 +4,8 @@
     <TargetFrameworks>netstandard2.0;net8</TargetFrameworks>
 
     <PackageId>Elastic.Extensions.AI</PackageId>
-    <Title>Elasticsearch embedding generator for Microsoft.Extensions.AI</Title>
-    <Description>Elasticsearch embedding generator implementing Microsoft.Extensions.AI.IEmbeddingGenerator.</Description>
+    <Title>Elastic integrations for Microsoft.Extensions.AI</Title>
+    <Description>Microsoft.Extensions.AI integrations for Elastic: an Elasticsearch embedding generator (IEmbeddingGenerator), and an Elastic Agent Builder IChatClient with MCP tools and DI extensions.</Description>
     <AssemblyTitle>$(Title)</AssemblyTitle>
     <PackageIcon>logo.png</PackageIcon>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
@@ -23,7 +23,8 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
 
-    <NoWarn>$(NoWarn);IDE0130</NoWarn>
+    <!-- The AgentBuilder files were moved from elastic-ingest-dotnet unchanged: the CA rules below would change their behaviour -->
+    <NoWarn>$(NoWarn);IDE0130;CA1062;CA1063;CA1307;CA2000</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -43,13 +44,20 @@
 
   <ItemGroup>
     <PackageReference Include="Elastic.Clients.Elasticsearch" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Bcl.Memory" />
     <PackageReference Include="MinVer" />
+    <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="PolySharp">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Elastic.Clients.AgentBuilder/Elastic.Clients.AgentBuilder.csproj" />
   </ItemGroup>
 
 </Project>
