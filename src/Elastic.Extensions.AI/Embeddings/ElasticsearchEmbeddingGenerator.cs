@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Elastic.Clients.Elasticsearch;
+using Embedding = Microsoft.Extensions.AI.Embedding;
 using Elastic.Clients.Elasticsearch.Inference;
 
 using Microsoft.Extensions.AI;

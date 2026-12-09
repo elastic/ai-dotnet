@@ -5,6 +5,7 @@
 using System;
 
 using Elastic.Clients.Elasticsearch;
+using Embedding = Microsoft.Extensions.AI.Embedding;
 using Elastic.Extensions.AI;
 
 using Microsoft.Extensions.AI;
