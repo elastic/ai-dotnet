@@ -4,11 +4,12 @@
     ".NETFramework,Version=v4.7.2": {
       "Elastic.Clients.Elasticsearch": {
         "type": "Direct",
-        "requested": "[8.19.12, )",
-        "resolved": "8.19.12",
-        "contentHash": "NC24OY0p+Pi14MkBpjokIz5+D/Pt/ol/wBkr6X200+ht3TIUFvLvFch6e1LJ3umJXL1+Rc/ebpPOra0+oIrijA==",
+        "requested": "[9.6.0, )",
+        "resolved": "9.6.0",
+        "contentHash": "WFUYUiNrSQ4bzboF+gzQxmhAhAWOO7BDoj4i6sKQBTFSF0uz2M4RQdL+klI3DkRzYHhfB+wTmqyxv4j6VY3OPg==",
         "dependencies": {
-          "Elastic.Transport": "0.10.1",
+          "Elastic.Esql": "0.11.0",
+          "Elastic.Transport": "2.0.0",
           "Microsoft.NETFramework.ReferenceAssemblies": "1.0.2"
         }
       },
@@ -118,6 +119,17 @@
           "Docker.DotNet.Enhanced": "3.129.0"
         }
       },
+      "Elastic.Esql": {
+        "type": "Transitive",
+        "resolved": "0.11.0",
+        "contentHash": "frYrulxZxDLsAk5vBw6oVG4dOYcGFSOPBsJ+1EfLn/sEB/fS56zVEbEitdVxreY3xREdhZwS9dtUkAqsAt037g==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.0",
+          "Microsoft.Bcl.HashCode": "6.0.0",
+          "System.Memory": "4.6.3",
+          "System.Text.Json": "10.0.0"
+        }
+      },
       "Microsoft.Bcl.AsyncInterfaces": {
         "type": "Transitive",
         "resolved": "10.0.4",
@@ -128,18 +140,13 @@
       },
       "Microsoft.Bcl.HashCode": {
         "type": "Transitive",
-        "resolved": "1.1.1",
-        "contentHash": "MalY0Y/uM/LjXtHfX/26l2VtN4LDNZ2OE3aumNOHDLsT4fNYy2hiHXI4CXCqKpNUNm7iJ2brrc4J89UdaL56FA=="
+        "resolved": "6.0.0",
+        "contentHash": "GI4jcoi6eC9ZhNOQylIBaWOQjyGaR8T6N3tC1u8p3EXfndLCVNNWa+Zp+ocjvvS3kNBN09Zma2HXL0ezO0dRfw=="
       },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.0.0",
         "contentHash": "DFPhMrsIofgJ1DDU3ModqqRArDm15/bNl4ecmcuBspZkZ4ONYnCC0R8U27WzK7cYv6r8l6Q/fRmvg7cb+I/dJA=="
-      },
-      "Microsoft.CSharp": {
-        "type": "Transitive",
-        "resolved": "4.7.0",
-        "contentHash": "pTj+D3uJWyN3My70i2Hqo+OXixq3Os2D1nJ2x92FFo6sk8fYS1m1WLNTs0Dc1uPaViH0YvEEwvzddQ7y4rhXmA=="
       },
       "Microsoft.Extensions.Configuration.Abstractions": {
         "type": "Transitive",
@@ -167,6 +174,14 @@
         "dependencies": {
           "System.Memory": "4.5.5",
           "System.Runtime.CompilerServices.Unsafe": "6.0.0"
+        }
+      },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "+AgZ8B7QIcy2MZyqp1eeJlSgt03h0oyPeEhNWb1aAdgV9C0l8HdboJ1yt/DMu9qv7HTOA18WJUzKWB3j/WlTqg==",
+        "dependencies": {
+          "System.Memory": "4.6.3"
         }
       },
       "Microsoft.NETFramework.ReferenceAssemblies.net472": {
@@ -340,7 +355,7 @@
       "elastic.semantickernel.connectors.elasticsearch": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Clients.Elasticsearch": "[8.19.12, )",
+          "Elastic.Clients.Elasticsearch": "[9.6.0, )",
           "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.4, )",
           "Microsoft.Extensions.VectorData.Abstractions": "[9.7.0, )",
           "MinVer": "[6.0.0, )",
@@ -362,11 +377,11 @@
       },
       "Elastic.Transport": {
         "type": "CentralTransitive",
-        "requested": "[0.17.3, )",
-        "resolved": "0.17.3",
-        "contentHash": "FBT9np8mbg8YgdAuwvNwVzoYtVGCZPF6hcJEWz1b8TRyw2KLnX8a55nFl1LOVOWUax9MoVpMSI4Odo37jmRelw==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "MjNb/20/Ug17fDzXRZqm8P1zn+LYnu2oew7z8Fuk4V8hKqbXXM5ND4sgm65JbbN7ecat9vJROU8/CF2//RWbsw==",
         "dependencies": {
-          "Microsoft.CSharp": "4.7.0",
+          "Microsoft.IO.RecyclableMemoryStream": "4.0.1",
           "System.Diagnostics.DiagnosticSource": "10.0.0",
           "System.Text.Json": "10.0.0"
         }
@@ -462,11 +477,12 @@
     "net8.0": {
       "Elastic.Clients.Elasticsearch": {
         "type": "Direct",
-        "requested": "[8.19.12, )",
-        "resolved": "8.19.12",
-        "contentHash": "NC24OY0p+Pi14MkBpjokIz5+D/Pt/ol/wBkr6X200+ht3TIUFvLvFch6e1LJ3umJXL1+Rc/ebpPOra0+oIrijA==",
+        "requested": "[9.6.0, )",
+        "resolved": "9.6.0",
+        "contentHash": "WFUYUiNrSQ4bzboF+gzQxmhAhAWOO7BDoj4i6sKQBTFSF0uz2M4RQdL+klI3DkRzYHhfB+wTmqyxv4j6VY3OPg==",
         "dependencies": {
-          "Elastic.Transport": "0.10.1"
+          "Elastic.Esql": "0.11.0",
+          "Elastic.Transport": "2.0.0"
         }
       },
       "Microsoft.Build.CopyOnWrite": {
@@ -555,6 +571,14 @@
           "Docker.DotNet.Enhanced": "3.129.0"
         }
       },
+      "Elastic.Esql": {
+        "type": "Transitive",
+        "resolved": "0.11.0",
+        "contentHash": "frYrulxZxDLsAk5vBw6oVG4dOYcGFSOPBsJ+1EfLn/sEB/fS56zVEbEitdVxreY3xREdhZwS9dtUkAqsAt037g==",
+        "dependencies": {
+          "System.Text.Json": "10.0.0"
+        }
+      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "18.0.0",
@@ -580,6 +604,11 @@
         "type": "Transitive",
         "resolved": "9.0.10",
         "contentHash": "3pl8D1O5ZwMpDkZAT2uXrhQ6NipkwEgDLMFuURiHTf72TvkoMP61QYH3Vk1yrzVHnHBdNZk3cQACz8Zc7YGNhQ=="
+      },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "+AgZ8B7QIcy2MZyqp1eeJlSgt03h0oyPeEhNWb1aAdgV9C0l8HdboJ1yt/DMu9qv7HTOA18WJUzKWB3j/WlTqg=="
       },
       "Microsoft.TestPlatform.ObjectModel": {
         "type": "Transitive",
@@ -682,7 +711,7 @@
       "elastic.semantickernel.connectors.elasticsearch": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Clients.Elasticsearch": "[8.19.12, )",
+          "Elastic.Clients.Elasticsearch": "[9.6.0, )",
           "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.4, )",
           "Microsoft.Extensions.VectorData.Abstractions": "[9.7.0, )",
           "MinVer": "[6.0.0, )",
@@ -703,10 +732,11 @@
       },
       "Elastic.Transport": {
         "type": "CentralTransitive",
-        "requested": "[0.17.3, )",
-        "resolved": "0.17.3",
-        "contentHash": "FBT9np8mbg8YgdAuwvNwVzoYtVGCZPF6hcJEWz1b8TRyw2KLnX8a55nFl1LOVOWUax9MoVpMSI4Odo37jmRelw==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "MjNb/20/Ug17fDzXRZqm8P1zn+LYnu2oew7z8Fuk4V8hKqbXXM5ND4sgm65JbbN7ecat9vJROU8/CF2//RWbsw==",
         "dependencies": {
+          "Microsoft.IO.RecyclableMemoryStream": "4.0.1",
           "System.Diagnostics.DiagnosticSource": "10.0.0",
           "System.Text.Json": "10.0.0"
         }

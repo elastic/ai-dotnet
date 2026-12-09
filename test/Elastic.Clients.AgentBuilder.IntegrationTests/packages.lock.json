@@ -120,6 +120,11 @@
         "resolved": "9.0.10",
         "contentHash": "3pl8D1O5ZwMpDkZAT2uXrhQ6NipkwEgDLMFuURiHTf72TvkoMP61QYH3Vk1yrzVHnHBdNZk3cQACz8Zc7YGNhQ=="
       },
+      "Microsoft.IO.RecyclableMemoryStream": {
+        "type": "Transitive",
+        "resolved": "4.0.1",
+        "contentHash": "+AgZ8B7QIcy2MZyqp1eeJlSgt03h0oyPeEhNWb1aAdgV9C0l8HdboJ1yt/DMu9qv7HTOA18WJUzKWB3j/WlTqg=="
+      },
       "Microsoft.TestPlatform.ObjectModel": {
         "type": "Transitive",
         "resolved": "18.0.0",
@@ -220,15 +225,17 @@
       "elastic.clients.agentbuilder": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Transport": "[0.17.3, )",
-          "MinVer": "[6.0.0, )"
+          "Elastic.Transport": "[2.0.0, )"
         }
       },
       "Elastic.Transport": {
         "type": "CentralTransitive",
-        "requested": "[0.17.3, )",
-        "resolved": "0.17.3",
-        "contentHash": "FBT9np8mbg8YgdAuwvNwVzoYtVGCZPF6hcJEWz1b8TRyw2KLnX8a55nFl1LOVOWUax9MoVpMSI4Odo37jmRelw=="
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "MjNb/20/Ug17fDzXRZqm8P1zn+LYnu2oew7z8Fuk4V8hKqbXXM5ND4sgm65JbbN7ecat9vJROU8/CF2//RWbsw==",
+        "dependencies": {
+          "Microsoft.IO.RecyclableMemoryStream": "4.0.1"
+        }
       },
       "Microsoft.Extensions.Configuration": {
         "type": "CentralTransitive",
@@ -239,12 +246,6 @@
           "Microsoft.Extensions.Configuration.Abstractions": "9.0.10",
           "Microsoft.Extensions.Primitives": "9.0.10"
         }
-      },
-      "MinVer": {
-        "type": "CentralTransitive",
-        "requested": "[6.0.0, )",
-        "resolved": "6.0.0",
-        "contentHash": "+/SsmiySsXJlvQLCGBqaZKNVt3s/Y/HbAdwtop7Km2CnuZbaScoqkWJEBQ5Cy9ebkn6kCYKrHsXgwrFdTgcb3g=="
       },
       "xunit.abstractions": {
         "type": "CentralTransitive",

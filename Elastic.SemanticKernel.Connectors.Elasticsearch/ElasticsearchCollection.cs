@@ -435,7 +435,7 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         var knnQuery = new KnnQuery(vectorProperty.StorageName)
         {
-            QueryVector = searchVector,
+            QueryVector = new Union<ICollection<float>, string>(searchVector),
             Filter = filter is null ? null : [filter],
             K = 10,
             NumCandidates = 20
@@ -500,9 +500,10 @@ public class ElasticsearchCollection<TKey, TRecord> :
 
         // Build search query.
 
-        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: 10, numCandidates: 20)
+        var knn = new KnnRetriever(field: vectorProperty.StorageName, k: 10)
         {
-            QueryVector = searchVector,
+            NumCandidates = 20,
+            QueryVector = new Union<ICollection<float>, string>(searchVector),
             Filter = filter is null ? null : [filter]
         };
 

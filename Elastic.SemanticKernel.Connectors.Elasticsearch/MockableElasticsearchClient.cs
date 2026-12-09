@@ -371,8 +371,8 @@ internal class MockableElasticsearchClient :
                 {
                     Retriever = new RRFRetriever(
                     [
-                        knn,
-                        new StandardRetriever { Query = query }
+                        new Union<Retriever, RRFRetrieverComponent>(knn),
+                        new Union<Retriever, RRFRetrieverComponent>(new StandardRetriever { Query = query })
                     ]),
                     SourceExcludes = sourceExcludes,
                     From = from,

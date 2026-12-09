@@ -122,7 +122,7 @@ internal sealed class ElasticsearchFilterTranslator
     {
         var filter = Translate(expression);
 
-        return !filter;
+        return (!filter)!;
     }
 
     private Query TranslateMethodCall(MethodCallExpression methodCall)
