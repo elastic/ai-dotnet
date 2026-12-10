@@ -10,7 +10,7 @@ jobs:
     name: 'Release'
     uses: ./.github/workflows/release.yml
     with:
-      solution: 'Elastic.AI.sln'
+      solution: 'Elastic.AI.slnx'
       release_tag: ${{ github.event.release.tag_name }}
       release_body: ${{ github.event.release.body }}
     secrets: 'inherit'
