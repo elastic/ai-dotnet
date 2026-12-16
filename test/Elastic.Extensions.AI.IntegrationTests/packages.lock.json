@@ -289,8 +289,7 @@
       "elastic.clients.agentbuilder": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Transport": "[0.17.3, )",
-          "MinVer": "[6.0.0, )"
+          "Elastic.Transport": "[0.17.3, )"
         }
       },
       "elastic.extensions.ai": {

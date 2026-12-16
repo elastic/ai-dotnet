@@ -220,8 +220,7 @@
       "elastic.clients.agentbuilder": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Transport": "[0.17.3, )",
-          "MinVer": "[6.0.0, )"
+          "Elastic.Transport": "[0.17.3, )"
         }
       },
       "Elastic.Transport": {
@@ -239,12 +238,6 @@
           "Microsoft.Extensions.Configuration.Abstractions": "9.0.10",
           "Microsoft.Extensions.Primitives": "9.0.10"
         }
-      },
-      "MinVer": {
-        "type": "CentralTransitive",
-        "requested": "[6.0.0, )",
-        "resolved": "6.0.0",
-        "contentHash": "+/SsmiySsXJlvQLCGBqaZKNVt3s/Y/HbAdwtop7Km2CnuZbaScoqkWJEBQ5Cy9ebkn6kCYKrHsXgwrFdTgcb3g=="
       },
       "xunit.abstractions": {
         "type": "CentralTransitive",
