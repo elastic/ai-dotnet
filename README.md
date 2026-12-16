@@ -4,7 +4,7 @@
 
 Repository for Elastic's AI integrations for .NET:
 
-- [`Elastic.SemanticKernel.Connectors.Elasticsearch`](./Elastic.SemanticKernel.Connectors.Elasticsearch) — The official Elasticsearch [Vector Store Connector](https://learn.microsoft.com/en-us/semantic-kernel/concepts/vector-store-connectors/?pivots=programming-language-csharp) for [Microsoft Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/).
+- [`Elastic.SemanticKernel.Connectors.Elasticsearch`](./src/Elastic.SemanticKernel.Connectors.Elasticsearch) — The official Elasticsearch [Vector Store Connector](https://learn.microsoft.com/en-us/semantic-kernel/concepts/vector-store-connectors/?pivots=programming-language-csharp) for [Microsoft Semantic Kernel](https://learn.microsoft.com/en-us/semantic-kernel/overview/).
 - [`Elastic.Extensions.AI`](./src/Elastic.Extensions.AI) — Elasticsearch embedding generator implementing [Microsoft.Extensions.AI](https://learn.microsoft.com/en-us/dotnet/ai/ai-extensions).
 
 ## Elastic.SemanticKernel.Connectors.Elasticsearch

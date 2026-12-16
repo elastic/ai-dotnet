@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/MEAI/">
+    <Project Path="src/Elastic.Clients.AgentBuilder/Elastic.Clients.AgentBuilder.csproj" />
+    <Project Path="src/Elastic.Extensions.AI.Tests/Elastic.Extensions.AI.Tests.csproj" />
+    <Project Path="src/Elastic.Extensions.AI/Elastic.Extensions.AI.csproj" />
+    <Project Path="test/Elastic.Clients.AgentBuilder.IntegrationTests/Elastic.Clients.AgentBuilder.IntegrationTests.csproj" />
+    <Project Path="test/Elastic.Clients.AgentBuilder.Tests/Elastic.Clients.AgentBuilder.Tests.csproj" />
+    <Project Path="test/Elastic.Extensions.AI.IntegrationTests/Elastic.Extensions.AI.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/MEVD/">
+    <Project Path="src/Elastic.SemanticKernel.Connectors.Elasticsearch/Elastic.SemanticKernel.Connectors.Elasticsearch.csproj" />
+    <Project Path="src/Elastic.SemanticKernel.Playground/Elastic.SemanticKernel.Playground.csproj" />
+    <Project Path="test/Tests.ConformanceTests/Tests.ConformanceTests.csproj" />
+    <Project Path="test/VectorData.ConformanceTests/VectorData.ConformanceTests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="NuGet.Config" />
+  </Folder>
+</Solution>

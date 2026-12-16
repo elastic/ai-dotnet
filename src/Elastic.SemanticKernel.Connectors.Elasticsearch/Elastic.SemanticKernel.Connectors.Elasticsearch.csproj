@@ -31,13 +31,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="..\Assets\logo.png" Pack="true" PackagePath="" Visible="false" />
-    <Content Include="..\LICENSE" Pack="true" PackagePath="" Visible="false" />
-    <Content Include="..\README.md" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\Assets\logo.png" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
+    <Content Include="..\..\README.md" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\src\Elastic.Shared\Internal\Verify.cs" Link="Internal\Diagnostics\Verify.cs" />
+    <Compile Include="..\Elastic.Shared\Internal\Verify.cs" Link="Internal\Diagnostics\Verify.cs" />
   </ItemGroup>
 
   <ItemGroup>

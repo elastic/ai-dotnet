@@ -83,7 +83,7 @@ public class ElasticsearchEmbeddingGeneratorTests
 
         Assert.NotNull(generator.Metadata);
         Assert.Equal("elasticsearch", generator.Metadata.ProviderName);
-        Assert.Equal("test-model", generator.Metadata.DefaultModelId);
+        Assert.Equal("test-endpoint", generator.Metadata.DefaultModelId);
     }
 
     [Fact]

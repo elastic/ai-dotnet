@@ -39,8 +39,8 @@ internal static class ElasticsearchKeyMapping
         return key switch
         {
             string => (string)(object)key,
-            long => key.ToString()!,
-            Guid => key.ToString()!,
+            long => key.ToString() ?? string.Empty,
+            Guid => key.ToString() ?? string.Empty,
             _ => throw new NotSupportedException($"The provided key type '{key.GetType().Name}' is not supported by Elasticsearch.")
         };
     }
