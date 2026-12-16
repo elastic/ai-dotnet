@@ -149,8 +149,7 @@
       "elastic.clients.agentbuilder": {
         "type": "Project",
         "dependencies": {
-          "Elastic.Transport": "[0.17.3, )",
-          "MinVer": "[6.0.0, )"
+          "Elastic.Transport": "[0.17.3, )"
         }
       },
       "Elastic.Transport": {
@@ -158,12 +157,6 @@
         "requested": "[0.17.3, )",
         "resolved": "0.17.3",
         "contentHash": "FBT9np8mbg8YgdAuwvNwVzoYtVGCZPF6hcJEWz1b8TRyw2KLnX8a55nFl1LOVOWUax9MoVpMSI4Odo37jmRelw=="
-      },
-      "MinVer": {
-        "type": "CentralTransitive",
-        "requested": "[6.0.0, )",
-        "resolved": "6.0.0",
-        "contentHash": "+/SsmiySsXJlvQLCGBqaZKNVt3s/Y/HbAdwtop7Km2CnuZbaScoqkWJEBQ5Cy9ebkn6kCYKrHsXgwrFdTgcb3g=="
       },
       "xunit.abstractions": {
         "type": "CentralTransitive",
